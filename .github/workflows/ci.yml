@@ -43,7 +43,7 @@ jobs:
             ./target/debug/lyraline init fish | source
             functions -q fish_prompt; or exit 1
             fish_prompt | grep -q LV; or exit 1
-            abbr --query /theme; or exit 1
+            abbr --query /theme; or exit 1'
 
   windows:
     runs-on: windows-latest
@@ -67,3 +67,4 @@ jobs:
           if ($help -notmatch '/doctor') { throw "/help output: $help" }
           & $exe doctor
           if ($LASTEXITCODE -gt 1) { throw 'doctor crashed' }  # 1 = it found problems, fine here
+          exit 0
