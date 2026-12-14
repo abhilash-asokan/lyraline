@@ -50,6 +50,10 @@ pub struct State {
     pub last_anim_at: i64,
     /// Mood forced with `/mood`, until the given unix time.
     pub mood_override: Option<(String, i64)>,
+    /// Days in a row with at least one successful command, ending on `streak_day`.
+    pub streak: u32,
+    pub best_streak: u32,
+    pub streak_day: String,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +102,8 @@ pub struct Outcome {
     pub combo: u32,
     /// Size of the streak that just ended, if it was worth mourning.
     pub combo_broken: Option<u32>,
+    /// The first win of the day extended a multi-day streak to this many days.
+    pub streak_up: Option<u32>,
     pub kind: Kind,
     pub failed: bool,
     pub neutral: bool,
@@ -184,6 +190,11 @@ pub fn is_neutral(status: i32) -> bool {
 pub fn total_for(level: u32) -> u64 {
     let l = level as u64;
     25 * l * l.saturating_sub(1)
+}
+
+/// Bonus XP for the first win of a streak day: +2 per day, capped at +20.
+pub fn streak_bonus(days: u32) -> u32 {
+    days.min(10) * 2
 }
 
 pub fn level_for(xp: u64) -> u32 {
@@ -326,6 +337,31 @@ impl State {
         self.record_moment(&Moment { status, cmd, now, today, hour: 12, wday: 3, duration_ms: 0 })
     }
 
+    /// Days in a row up to today; a streak stays alive until today ends.
+    pub fn current_streak(&self, today: &str) -> u32 {
+        let alive = self.streak_day == today || crate::time::prev_day(today).is_some_and(|y| self.streak_day == y);
+        if alive { self.streak } else { 0 }
+    }
+
+    /// First successful command on `today`: grow the streak or start over.
+    fn extend_streak(&mut self, today: &str) {
+        let yesterday = crate::time::prev_day(today).unwrap_or_default();
+        if self.streak_day.is_empty() {
+            // Older saves have no streak yet: rebuild it from the daily log.
+            let mut n = 0;
+            let mut d = yesterday.clone();
+            while self.daily.get(&d).is_some_and(|x| x.clean > 0) {
+                n += 1;
+                d = crate::time::prev_day(&d).unwrap_or_default();
+            }
+            self.streak = n;
+            self.streak_day = yesterday.clone();
+        }
+        self.streak = if self.streak_day == yesterday { self.streak + 1 } else { 1 };
+        self.streak_day = today.to_string();
+        self.best_streak = self.best_streak.max(self.streak);
+    }
+
     pub fn record_moment(&mut self, m: &Moment) -> Outcome {
         let (status, cmd, now) = (m.status, m.cmd, m.now);
         let kind = classify(cmd);
@@ -341,6 +377,14 @@ impl State {
         self.last_at = now;
         self.last_kind = kind;
         self.last_cmd = cmd.chars().take(500).collect();
+        let mut streak_xp = 0;
+        if status == 0 && self.streak_day != m.today {
+            self.extend_streak(m.today);
+            if self.streak >= 2 {
+                out.streak_up = Some(self.streak);
+                streak_xp = streak_bonus(self.streak);
+            }
+        }
         let day = self.daily.entry(m.today.to_string()).or_default();
         day.cmds += 1;
 
@@ -350,7 +394,7 @@ impl State {
             self.best_combo = self.best_combo.max(self.combo);
             day.clean += 1;
             let bonus = (self.combo / 5).min(5);
-            out.xp = kind.base_xp() + bonus;
+            out.xp = kind.base_xp() + bonus + streak_xp;
             match kind {
                 Kind::Commit => {
                     self.commits += 1;
@@ -433,6 +477,34 @@ pub struct Moment<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn streak_grows_on_consecutive_days_only() {
+        let mut s = State::default();
+        let o = s.record(0, "ls", 0, "2026-12-01");
+        assert_eq!((s.streak, o.streak_up), (1, None));
+        s.record(0, "ls", 0, "2026-12-01"); // same day: no change
+        assert_eq!(s.streak, 1);
+        s.record(1, "false", 0, "2026-12-02"); // a failure doesn't count
+        assert_eq!(s.streak, 1);
+        let o = s.record(0, "ls", 0, "2026-12-02");
+        assert_eq!((s.streak, o.streak_up), (2, Some(2)));
+        assert_eq!(o.xp, 1 + streak_bonus(2));
+        s.record(0, "ls", 0, "2026-12-03");
+        assert_eq!(s.current_streak("2026-12-04"), 3, "alive until the day ends");
+        assert_eq!(s.current_streak("2026-12-05"), 0);
+        s.record(0, "ls", 0, "2026-12-05"); // missed a day
+        assert_eq!((s.streak, s.best_streak), (1, 3));
+    }
+
+    #[test]
+    fn streak_is_rebuilt_from_history_for_old_saves() {
+        let mut s = State::default();
+        for d in ["2026-11-28", "2026-11-29", "2026-11-30"] {
+            s.daily.insert(d.into(), Day { cmds: 3, clean: 2, ..Default::default() });
+        }
+        let o = s.record(0, "ls", 0, "2026-12-01");
+        assert_eq!((s.streak, o.streak_up), (4, Some(4)));
+    }
     use super::*;
 
     #[test]

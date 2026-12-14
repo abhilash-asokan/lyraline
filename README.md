@@ -168,6 +168,7 @@ In the prompt she appears as a kaomoji. On the splash screen she's real pixel ar
 | pass tests (`cargo test`, `npm test`, `pytest`, `sf apex run test`, …) | **+10** |
 | build or deploy (`cargo build`, `xcodebuild`, `sf project deploy`, …) | **+8** |
 | keep a combo going | **+1** per 5 in a row (max +5) |
+| first win of a streak day | **+2** per day in a row (max +20) |
 
 </td>
 <td valign="top" width="50%">
@@ -195,7 +196,8 @@ A failure breaks the combo. Ctrl-C doesn't: stopping something yourself isn't a 
 
 ### 🏆 Achievements, quests and sidekicks
 
-- **16 achievements** unlock as you work: *Hello, World* (first commit), *Bug Slayer* (turn failing tests green), *Night Owl* (push between midnight and 4 am), *Living Dangerously* (force-push), *Marathon* (a 10-minute command), *Godlike* (25x combo), level milestones and more. `/achievements` lists them, locked ones included.
+- **Day streaks**: every day with at least one successful command extends your streak. From 3 days it shows in the prompt (`7d`), the first win of each day pays a bonus, and missing a day starts it over. Your existing history counts.
+- **19 achievements** unlock as you work: *Hello, World* (first commit), *Bug Slayer* (turn failing tests green), *Night Owl* (push between midnight and 4 am), *Living Dangerously* (force-push), *Marathon* (a 10-minute command), *Godlike* (25x combo), *On a Roll* (a 7-day streak, then 30 and 100), level milestones and more. `/achievements` lists them, locked ones included.
 - **A daily quest**: one goal a day (*commit 3 times*, *reach a 25x combo*, …) for bonus XP. `/quest` shows your progress, and today's quest is on the splash.
 - **Weekly recap**: `/recap` sums up your last 7 days, and `lyraline recap --png recap.png` turns it into a shareable card. It shows on the splash on Mondays.
 - **Sidekicks**: Lyra brings a companion: **Byte** the sarcastic cyber-cat, **Pixel** or **Kit**. Pick one with `/companion pixel`, or `/companion none`.

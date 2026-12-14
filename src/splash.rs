@@ -134,6 +134,7 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
     right.push(String::new());
 
     let local = crate::time::local(now);
+    let local_today = local.date_key();
     let greet = match local.hour {
         5..=11 => "good morning",
         12..=17 => "good afternoon",
@@ -212,6 +213,17 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
         state.best_combo,
         state.commands
     ));
+    let streak = state.current_streak(&local_today);
+    if streak >= 2 {
+        if let Some(l) = right.last_mut() {
+            *l += &format!(
+                "   {}{}{BOLD}{streak}{RESET}{}-day streak{RESET}",
+                p.warm.unwrap_or(p.accent).fg(),
+                if nerd { "\u{f274} " } else { "" },
+                p.muted.fg()
+            );
+        }
+    }
     right.push(String::new());
 
     // 7-day heatmap: repo commits if we're in a repo, else LyraLine's own log.

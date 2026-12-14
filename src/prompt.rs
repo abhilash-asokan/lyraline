@@ -25,6 +25,8 @@ pub struct Icons {
     pub heart: &'static str,
     pub heart_empty: &'static str,
     pub fire: &'static str,
+    /// Day streak marker.
+    pub calendar: &'static str,
     pub star: &'static str,
     pub stale: &'static str,
     pub nerd: bool,
@@ -46,6 +48,7 @@ impl Icons {
                 heart: "\u{f004}",
                 heart_empty: "\u{f08a}",
                 fire: "\u{f0238} ",
+                calendar: "\u{f274} ",
                 star: "\u{f005}",
                 stale: " \u{f051f}",
                 nerd: true,
@@ -62,6 +65,7 @@ impl Icons {
                 heart: "♥",
                 heart_empty: "♡",
                 fire: "",
+                calendar: "",
                 star: "*",
                 stale: " ~",
                 nerd: false,
@@ -281,6 +285,12 @@ pub fn render(
     out += &sh.wrap(&p.muted.fg());
     out += &ic.heart_empty.repeat(total - filled);
     out += " ";
+    // Day streak, once it's worth protecting.
+    let streak = state.current_streak(&crate::time::local(crate::time::now_secs()).date_key());
+    if streak >= 3 {
+        out += &sh.wrap(&p.warm.unwrap_or(p.accent).fg());
+        out += &sh.text(&format!("{}{streak}d ", ic.calendar));
+    }
 
     if let Some(o) = outcome {
         if let Some(l) = o.level_up {
@@ -292,6 +302,9 @@ pub fn render(
         } else if let Some(q) = &o.quest_done {
             out += &sh.wrap(&format!("{BOLD}{}", p.success.fg()));
             out += &sh.text(&format!("QUEST CLEAR! {q} (+{}xp) ", crate::game::QUEST_XP));
+        } else if let Some(d) = o.streak_up {
+            out += &sh.wrap(&format!("{BOLD}{}", p.warm.unwrap_or(p.accent).fg()));
+            out += &sh.text(&format!("{}DAY {d} STREAK! ", ic.calendar));
         } else if o.failed && o.kind == rpg::Kind::Test {
             out += &sh.wrap(&format!("{BOLD}{}", p.danger.fg()));
             out += "CRITICAL HIT! tests failed ";

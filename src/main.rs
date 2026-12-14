@@ -455,6 +455,8 @@ fn main() {
             let row = |k: &str, v: String| println!("  {}{k:<14}{RESET}{v}", p.muted.fg());
             row("commands", format!("{}  ({rate:.0}% clean)", s.commands));
             row("combo", format!("{}x  (best {}x)", s.combo, s.best_combo));
+            let today = time::local(now).date_key();
+            row("streak", format!("{} days  (best {})", s.current_streak(&today), s.best_streak));
             row("commits", s.commits.to_string());
             row("pushes", s.pushes.to_string());
             row("test runs", s.tests.to_string());

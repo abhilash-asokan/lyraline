@@ -62,6 +62,41 @@ pub fn local(t: i64) -> Local {
     }
 }
 
+/// The calendar day before a "YYYY-MM-DD" key. Pure date arithmetic, so
+/// daylight-saving days (23 or 25 hours long) can't skip or repeat a day.
+pub fn prev_day(key: &str) -> Option<String> {
+    let mut it = key.splitn(3, '-').map(|p| p.parse::<i32>().ok());
+    let (y, m, d) = (it.next()??, it.next()??, it.next()??);
+    let leap = |y: i32| (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let days_in = |y: i32, m: i32| match m {
+        2 if leap(y) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    let (y, m, d) = match (m, d) {
+        (1, 1) => (y - 1, 12, 31),
+        (_, 1) => (y, m - 1, days_in(y, m - 1)),
+        _ => (y, m, d - 1),
+    };
+    Some(format!("{y:04}-{m:02}-{d:02}"))
+}
+
 pub fn date_key_days_ago(now: i64, days: i64) -> String {
     local(now - days * 86_400).date_key()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::prev_day;
+
+    #[test]
+    fn previous_calendar_day() {
+        assert_eq!(prev_day("2026-12-14").as_deref(), Some("2026-12-13"));
+        assert_eq!(prev_day("2026-03-01").as_deref(), Some("2026-02-28"));
+        assert_eq!(prev_day("2028-03-01").as_deref(), Some("2028-02-29"));
+        assert_eq!(prev_day("2026-01-01").as_deref(), Some("2025-12-31"));
+        assert_eq!(prev_day("2026-05-01").as_deref(), Some("2026-04-30"));
+        assert_eq!(prev_day("junk"), None);
+    }
 }

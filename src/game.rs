@@ -30,6 +30,9 @@ pub const ACHIEVEMENTS: &[Achievement] = &[
     a("living-dangerously", "Living Dangerously", "Force-push"),
     a("centurion", "Centurion", "Make 100 commits"),
     a("quest-7", "Questline", "Finish 7 daily quests"),
+    a("streak-7", "On a Roll", "Code 7 days in a row"),
+    a("streak-30", "Habit Forming", "Code 30 days in a row"),
+    a("streak-100", "Unbreakable", "Code 100 days in a row"),
     a("level-5", "Apprentice", "Reach level 5"),
     a("level-10", "Adept", "Reach level 10"),
     a("level-25", "Archmage", "Reach level 25"),
@@ -50,7 +53,7 @@ fn is_force_push(cmd: &str) -> bool {
 pub fn newly_unlocked(s: &State, m: &Moment, kind: Kind, fixed: bool) -> Vec<&'static str> {
     let ok = m.status == 0;
     let weekend = m.wday == 0 || m.wday == 6;
-    let checks: [(&str, bool); 16] = [
+    let checks: [(&str, bool); 19] = [
         ("hello-world", s.commits >= 1),
         ("first-push", s.pushes >= 1),
         ("bug-slayer", fixed),
@@ -64,6 +67,9 @@ pub fn newly_unlocked(s: &State, m: &Moment, kind: Kind, fixed: bool) -> Vec<&'s
         ("living-dangerously", ok && is_force_push(m.cmd)),
         ("centurion", s.commits >= 100),
         ("quest-7", s.quests_done >= 7),
+        ("streak-7", s.streak >= 7),
+        ("streak-30", s.streak >= 30),
+        ("streak-100", s.streak >= 100),
         ("level-5", s.level() >= 5),
         ("level-10", s.level() >= 10),
         ("level-25", s.level() >= 25),
@@ -276,6 +282,6 @@ mod tests {
         for id in newly_unlocked(&s, &m, Kind::Other, false) {
             assert!(ids.contains(&id));
         }
-        assert_eq!(ids.len(), 16);
+        assert_eq!(ids.len(), 19);
     }
 }
