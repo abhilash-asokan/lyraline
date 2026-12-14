@@ -378,8 +378,64 @@ pub fn render(mood: Mood, t: &Theme, n: usize) -> Pixels {
     render_look(mood, t, n, Look::default())
 }
 
-/// Lyra in `mood` with a [`Look`] (blinking, seasonal outfit).
+// ── Sprite packs ────────────────────────────────────────────────────────────
+
+/// Folder holding sprite packs: one sub-folder of PNGs per pack.
+pub fn packs_dir() -> std::path::PathBuf {
+    crate::config::config_dir().join("sprites")
+}
+
+/// The pack chosen with `[mascot] sprite`, if it exists. Read once per process.
+fn active_pack() -> Option<&'static std::path::PathBuf> {
+    static PACK: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    PACK.get_or_init(|| {
+        let name = crate::config::Config::load().mascot.sprite;
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let dir = packs_dir().join(name);
+        dir.is_dir().then_some(dir)
+    })
+    .as_ref()
+}
+
+/// A pack's art for `mood`, `n` pixels wide: `<mood>.png`, else `idle.png`.
+/// Scaled nearest-neighbour; pixels under half opacity are transparent.
+pub fn from_pack(dir: &std::path::Path, mood: Mood, n: usize) -> Option<Pixels> {
+    let path = [dir.join(format!("{}.png", mood.name())), dir.join("idle.png")].into_iter().find(|p| p.is_file())?;
+    let img = image::open(path).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let rows = ((h as f32 * n as f32 / w as f32).round() as u32).max(1);
+    let small = image::imageops::resize(&img, n as u32, rows, image::imageops::FilterType::Nearest);
+    Some(
+        (0..rows)
+            .map(|y| {
+                (0..n as u32)
+                    .map(|x| {
+                        let p = small.get_pixel(x, y).0;
+                        (p[3] >= 128).then_some(Rgb(p[0], p[1], p[2]))
+                    })
+                    .collect()
+            })
+            .collect(),
+    )
+}
+
+/// The mascot in `mood` with a [`Look`]: the active sprite pack if there is
+/// one, otherwise Lyra (blinking, seasonal outfit).
 pub fn render_look(mood: Mood, t: &Theme, n: usize, look: Look) -> Pixels {
+    if let Some(px) = active_pack().and_then(|d| from_pack(d, mood, n.max(8))) {
+        return px;
+    }
+    lyra(mood, t, n, look)
+}
+
+/// Lyra herself, ignoring any sprite pack.
+pub fn lyra(mood: Mood, t: &Theme, n: usize, look: Look) -> Pixels {
     let n = n.max(8);
     let rows = height_for(n);
     let k = Ink::new(t);
@@ -407,6 +463,26 @@ pub fn render_look(mood: Mood, t: &Theme, n: usize, look: Look) -> Pixels {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn packs_scale_and_fall_back_to_idle() {
+        let dir = std::env::temp_dir().join(format!("lyra-pack-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 4x2: left half opaque red, right half transparent.
+        let mut img = image::RgbaImage::new(4, 2);
+        for y in 0..2 {
+            for x in 0..2 {
+                img.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
+            }
+        }
+        img.save(dir.join("idle.png")).unwrap();
+        let px = from_pack(&dir, Mood::Hyped, 8).unwrap(); // no hyped.png: idle
+        assert_eq!((px[0].len(), px.len()), (8, 4));
+        assert_eq!(px[0][0], Some(Rgb(255, 0, 0)));
+        assert_eq!(px[0][7], None);
+        assert!(from_pack(&dir.join("missing"), Mood::Idle, 8).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::*;
 
     #[test]

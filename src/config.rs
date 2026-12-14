@@ -108,11 +108,13 @@ pub struct MascotCfg {
     pub seasonal: bool,
     /// "MM-DD": Lyra wears a party hat on this day.
     pub birthday: String,
+    /// A sprite pack in ~/.config/lyraline/sprites/<name>/ to use instead of Lyra.
+    pub sprite: String,
 }
 
 impl Default for MascotCfg {
     fn default() -> Self {
-        MascotCfg { name: "Lyra".into(), companion: "byte".into(), seasonal: true, birthday: String::new() }
+        MascotCfg { name: "Lyra".into(), companion: "byte".into(), seasonal: true, birthday: String::new(), sprite: String::new() }
     }
 }
 
@@ -280,7 +282,21 @@ impl Config {
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or_default();
-        table.insert(key.into(), value);
+        // "section.key" writes into [section].
+        match key.split_once('.') {
+            Some((section, k)) => {
+                let entry = table.entry(section.to_string()).or_insert_with(|| toml::Value::Table(Default::default()));
+                if !entry.is_table() {
+                    *entry = toml::Value::Table(Default::default());
+                }
+                if let Some(t) = entry.as_table_mut() {
+                    t.insert(k.into(), value);
+                }
+            }
+            None => {
+                table.insert(key.into(), value);
+            }
+        }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }

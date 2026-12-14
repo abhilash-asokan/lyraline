@@ -20,6 +20,73 @@ fn interactive() -> bool {
     terminal_caps::stdout_is_tty() && terminal_caps::stdin_is_tty()
 }
 
+// ── Sprite packs ────────────────────────────────────────────────────────────
+
+pub enum SpriteAction {
+    List,
+    Init(String),
+    Use(String),
+}
+
+fn valid_pack_name(n: &str) -> bool {
+    !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub fn sprite(cfg: &Config, action: Option<SpriteAction>) {
+    let dir = sprites::packs_dir();
+    match action.unwrap_or(SpriteAction::List) {
+        SpriteAction::List => {
+            let mut packs: Vec<String> = std::fs::read_dir(&dir)
+                .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
+                .unwrap_or_default();
+            packs.sort();
+            let active = cfg.mascot.sprite.trim();
+            let mark = |on: bool| if on { "●" } else { " " };
+            println!("{} lyra  (built in)", mark(active.is_empty()));
+            for p in &packs {
+                println!("{} {p}", mark(p == active));
+            }
+            println!("\nPacks live in {}. Start one with: lyraline sprite init <name>", dir.display());
+        }
+        SpriteAction::Init(name) => {
+            if !valid_pack_name(&name) {
+                die("pack names use letters, digits, - and _");
+            }
+            let pack = dir.join(&name);
+            if pack.exists() {
+                die(format!("{} already exists", pack.display()));
+            }
+            if let Err(e) = std::fs::create_dir_all(&pack) {
+                die(format!("couldn't create {}: {e}", pack.display()));
+            }
+            let theme = cfg.theme();
+            for m in Mood::ALL {
+                let png = graphics::to_png(&sprites::lyra(m, &theme, 56, Look::default()), 1);
+                if let Err(e) = std::fs::write(pack.join(format!("{}.png", m.name())), png) {
+                    die(format!("couldn't write the template: {e}"));
+                }
+            }
+            println!("✓ {} has Lyra's five moods as 56px-wide PNGs.", pack.display());
+            println!("  Redraw them in any pixel editor (any size works; transparent = background).");
+            println!("  Missing moods fall back to idle.png. Then: lyraline sprite use {name}");
+        }
+        SpriteAction::Use(name) => {
+            let value = if name == "lyra" {
+                String::new()
+            } else {
+                if !dir.join(&name).join("idle.png").is_file() {
+                    die(format!("no pack '{name}' with an idle.png in {}", dir.display()));
+                }
+                name.clone()
+            };
+            if let Err(e) = Config::set_value("mascot.sprite", toml::Value::String(value)) {
+                die(format!("couldn't save the config: {e}"));
+            }
+            println!("✓ mascot: {name}. Try: lyraline mascot");
+        }
+    }
+}
+
 // ── Theme ───────────────────────────────────────────────────────────────────
 
 pub fn set_theme(name: &str) {

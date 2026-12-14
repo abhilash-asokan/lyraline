@@ -204,6 +204,7 @@ A failure breaks the combo. Ctrl-C doesn't: stopping something yourself isn't a 
 - **Weekly recap**: `/recap` sums up your last 7 days, and `lyraline recap --png recap.png` turns it into a shareable card. It shows on the splash on Mondays.
 - **Sidekicks**: Lyra brings a companion: **Byte** the sarcastic cyber-cat, **Pixel** or **Kit**. Pick one with `/companion pixel`, or `/companion none`.
 - **Moods on demand**: `/mood hyped` forces a mood for an hour, `/mood auto` hands control back.
+- **Bring your own mascot**: `lyraline sprite init robo` copies Lyra's five moods into `~/.config/lyraline/sprites/robo/` as PNGs. Redraw them in any pixel editor (any size; transparent is background; missing moods fall back to `idle.png`), then `lyraline sprite use robo`. Your sprite shows up on the splash, in `/mascot`, `share`, `card` and the recap. `lyraline sprite use lyra` brings her back.
 - **Outfits**: a Santa hat in December, a witch hat in October, sakura in spring, and a party hat on your birthday (`[mascot] birthday = "MM-DD"`).
 - **Tiny animations**: a one-line flourish when you level up, unlock an achievement or finish a quest, plus the odd ambient one. `lyraline animate all` plays them all. Any key skips.
 
@@ -300,6 +301,7 @@ name = "Lyra"                 # rename your companion
 companion = "byte"            # byte, pixel, kit or none
 seasonal = true               # holiday outfits
 birthday = ""                 # "MM-DD": party hat on that day
+sprite = ""                   # a pack in ~/.config/lyraline/sprites/ instead of Lyra
 
 [prompt]
 timeout_ms = 15               # git status budget
@@ -353,6 +355,7 @@ min_duration_s = 10
 | `/reload` | Reload LyraLine in this shell after an update |
 | `lyraline recap [--png FILE]` | Your week, in the terminal or as a card |
 | `lyraline card [--out FILE] [--publish [--repo owner/name]]` | SVG stats card for your GitHub profile |
+| `lyraline sprite [list \| init <name> \| use <name>]` | Custom mascot sprite packs |
 | `lyraline share [--out FILE]` | A 1200×630 image of Lyra and your stats on the theme's sunset, made for posting |
 | `lyraline animate [levelup\|achievement\|quest\|star\|walk\|wave\|eq\|all]` | Play the animations |
 | `lyraline theme new <name> --primary C --secondary C [--accent C]` | Generate a theme from your colours |
@@ -394,7 +397,7 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 - [x] Achievements, daily quests, weekly recaps and sidekicks
 - [x] Seasonal outfits and in-terminal animations
 - [x] `/lyra`: ask your mascot (Claude API, opt-in)
-- [ ] Bring your own sprite (PNG packs for custom mascots)
+- [x] Bring your own sprite (PNG packs for custom mascots)
 - [x] Prebuilt binaries, a one-line installer and a Homebrew tap
 - [ ] PowerShell support for Windows
 

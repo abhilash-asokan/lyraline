@@ -186,6 +186,17 @@ fn checks() -> Vec<Check> {
         out.push(fail("theme", format!("no theme named '{theme}', using the default"), "lyraline theme list, then lyraline theme set <name>"));
     }
 
+    // Sprite pack
+    let pack = cfg.mascot.sprite.trim();
+    if !pack.is_empty() {
+        let dir = crate::sprites::packs_dir().join(pack);
+        if dir.join("idle.png").is_file() {
+            out.push(ok("sprite", format!("pack '{pack}'")));
+        } else {
+            out.push(warn("sprite", format!("pack '{pack}' has no idle.png in {}, so Lyra stands in", tilde(&dir)), "lyraline sprite list, then lyraline sprite use <name>"));
+        }
+    }
+
     // Shell hook and conflicting prompt themes
     let shell = std::env::var("SHELL").ok().and_then(|s| Path::new(&s).file_name().map(|f| f.to_string_lossy().to_string()));
     match shell.as_deref().and_then(|s| rc_for(s).map(|r| (s, r))) {

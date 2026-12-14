@@ -112,6 +112,11 @@ enum Cmd {
     Commands,
     /// Check the install (shell hook, font, terminal, speed) and say how to fix problems (also `/doctor`)
     Doctor,
+    /// Bring your own mascot: sprite packs of PNGs, one per mood
+    Sprite {
+        #[command(subcommand)]
+        action: Option<SpriteCmd>,
+    },
     /// A 1200×630 image of Lyra and your stats, made for posting
     Share {
         /// Where to write it (default: ./lyraline-share.png)
@@ -160,6 +165,16 @@ enum Cmd {
     Stats,
     #[command(name = "__git-refresh", hide = true)]
     GitRefresh { dir: PathBuf },
+}
+
+#[derive(Subcommand)]
+enum SpriteCmd {
+    /// List your sprite packs
+    List,
+    /// Start a pack: copies Lyra's PNGs into it for you to redraw
+    Init { name: String },
+    /// Use a pack instead of Lyra (`lyra` goes back to her)
+    Use { name: String },
 }
 
 #[derive(Subcommand)]
@@ -538,6 +553,11 @@ fn main() {
         Cmd::Config { path } => commands::config(!path),
         Cmd::Commands => commands::list_commands(&Config::load()),
         Cmd::Doctor => std::process::exit(doctor::run(&Config::load())),
+        Cmd::Sprite { action } => commands::sprite(&Config::load(), action.map(|a| match a {
+            SpriteCmd::List => commands::SpriteAction::List,
+            SpriteCmd::Init { name } => commands::SpriteAction::Init(name),
+            SpriteCmd::Use { name } => commands::SpriteAction::Use(name),
+        })),
         Cmd::Share { out } => {
             let cfg = Config::load();
             let state = State::load();
