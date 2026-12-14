@@ -297,6 +297,12 @@ fn switch_warp(t: &Theme) -> bool {
         Command::new("defaults").args(["write", DOMAIN, key, "-string", &v.to_string()]).status().is_ok_and(|s| s.success())
     };
     let mut changed = false;
+    // Newer Warp (late 2026) keeps settings in ~/.warp/settings.toml and no longer
+    // reads the theme from the defaults store below.
+    let toml = home_dir().join(".warp/settings.toml");
+    if let Some(updated) = std::fs::read_to_string(&toml).ok().and_then(|src| retheme_warp_toml(&src, &t.name)) {
+        changed |= std::fs::write(&toml, updated).is_ok();
+    }
     if read("Theme").is_some_and(|v| ours(&v)) {
         changed |= write("Theme", &custom);
     }
@@ -307,6 +313,37 @@ fn switch_warp(t: &Theme) -> bool {
         }
     }
     changed
+}
+
+/// In Warp's settings.toml, point every theme entry that uses a LyraLine theme
+/// at `name` instead. None when no entry uses one (the user picked their own).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn retheme_warp_toml(src: &str, name: &str) -> Option<String> {
+    let mut in_themes = false;
+    let mut changed = false;
+    let mut out: Vec<String> = Vec::new();
+    for line in src.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('[') {
+            in_themes = trimmed.starts_with("[appearance.themes]");
+        }
+        let old = in_themes
+            .then(|| line.split_once("/lyraline-"))
+            .flatten()
+            .and_then(|(_, rest)| rest.split_once(".yaml"))
+            .map(|(slug, _)| slug.to_string());
+        match old {
+            Some(old) if old != name => {
+                out.push(
+                    line.replace(&format!("/lyraline-{old}.yaml"), &format!("/lyraline-{name}.yaml"))
+                        .replace(&format!("\"LyraLine {old}\""), &format!("\"LyraLine {name}\"")),
+                );
+                changed = true;
+            }
+            _ => out.push(line.to_string()),
+        }
+    }
+    changed.then(|| out.join("\n") + if src.ends_with('\n') { "\n" } else { "" })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -343,6 +380,18 @@ pub fn sync(t: &Theme) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warp_toml_follows_lyraline_theme_only() {
+        let src = "[appearance.themes]\ntheme = { custom = { name = \"LyraLine miami-vice\", path = \"/h/.warp/themes/lyraline-miami-vice.yaml\" } }\n\n[terminal]\nx = 1\n";
+        let out = retheme_warp_toml(src, "sakura").unwrap();
+        assert!(out.contains("name = \"LyraLine sakura\"") && out.contains("/lyraline-sakura.yaml"));
+        assert!(!out.contains("miami-vice") && out.ends_with("x = 1\n"));
+        // Same theme, the user's own theme, or a path outside the themes section: untouched.
+        assert_eq!(retheme_warp_toml(src, "miami-vice"), None);
+        assert_eq!(retheme_warp_toml("[appearance.themes]\ntheme = \"dracula\"\n", "sakura"), None);
+        assert_eq!(retheme_warp_toml("[other]\np = \"/lyraline-a.yaml\"\n", "sakura"), None);
+    }
 
     #[test]
     fn every_terminal_renders() {
