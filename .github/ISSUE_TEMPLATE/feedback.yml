@@ -1,0 +1,16 @@
+name: Feedback or idea
+description: What you liked, what felt off, what you'd add
+labels: [feedback]
+body:
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Your feedback
+      description: First impressions are gold. What made you smile, what annoyed you, what would make you keep it?
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup (optional)
+      placeholder: e.g. macOS + Ghostty + zsh, or Windows Terminal + PowerShell

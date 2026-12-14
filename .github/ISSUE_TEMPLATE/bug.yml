@@ -1,0 +1,30 @@
+name: Something's broken
+description: The prompt, splash, install or a command doesn't work or looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. A screenshot helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `lyraline doctor`
+      description: It lists your version, shell, terminal, font and config. Paste it as is.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install it?
+      options:
+        - Homebrew
+        - curl one-liner
+        - Windows (install.ps1)
+        - From source (./install.sh)
+    validations:
+      required: true
