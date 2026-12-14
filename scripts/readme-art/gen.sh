@@ -44,7 +44,8 @@ write_state() { # xp combo best commands
   cat > "$XDG_DATA_HOME/lyraline/state.json" <<EOF
 {"xp":$1,"commands":$4,"successes":$(($4 - 180)),"failures":180,"combo":$2,"best_combo":$3,
  "commits":312,"pushes":140,"tests":655,"builds":402,"last_status":0,"last_at":$today,"last_kind":"commit",
- "recent":[true,true,true,true,true],"daily":{${days%,}}}
+ "recent":[true,true,true,true,true],"daily":{${days%,}},
+ "streak":23,"best_streak":41,"streak_day":"$(date -r "$today" +%Y-%m-%d)"}
 EOF
 }
 type_cmd() { printf '%s%s%s\n' "$WHITE" "$1" "$RST"; }
