@@ -226,11 +226,22 @@ fn px(c: Rgb) -> Px<u8> {
     Px([c.0, c.1, c.2])
 }
 
-/// Upper-sky stars: sparse, fading towards `limit`.
+/// Soft halo: 1 at radius r, fading to 0 over `reach`, quadratic falloff.
+fn halo(d: f32, r: f32, reach: f32) -> f32 {
+    let t = 1.0 - smooth(r, r + reach, d);
+    t * t
+}
+
+/// Anti-aliased disc coverage.
+fn disc(d: f32, r: f32) -> f32 {
+    1.0 - smooth(r - 1.2, r + 1.2, d)
+}
+
+/// Sparse stars, fading out towards `limit`.
 fn stars(c: Rgb, ix: u32, iy: u32, y: f32, limit: f32) -> Rgb {
     let s = hash(ix / 3, iy / 3);
     if s > 0.9965 && y < limit {
-        c.mix(Rgb(255, 255, 255), (0.35 + (s - 0.9965) * 180.0) * (1.0 - y / limit))
+        c.mix(Rgb(255, 255, 255), ((0.35 + (s - 0.9965) * 180.0) * (1.0 - y / limit)).min(1.0))
     } else {
         c
     }
@@ -251,63 +262,85 @@ fn towers(wf: f32, min_w: f32, max_w: f32, min_h: f32, max_h: f32, seed: u32) ->
     out
 }
 
-/// Night city in the rain: three skyline layers, lit windows, vertical neon
-/// signs, rain streaks and a wet street that mirrors it all.
+fn tower_at(layer: &[(f32, f32, f32)], x: f32) -> Option<(usize, f32, f32, f32)> {
+    layer.iter().enumerate().find(|(_, (tx, bw, _))| x >= *tx && x < tx + bw).map(|(i, &(a, b, c))| (i, a, b, c))
+}
+
+/// Night city by the water: a big moon behind a three-layer skyline, lit
+/// windows, neon signs with glow, rim light, and a rippled reflection.
 fn city(t: &Theme, w: u32, h: u32) -> RgbImage {
     let p = &t.colors;
     let (wf, hf) = (w as f32, h as f32);
     let sc = hf / 800.0;
-    let street = hf * 0.80;
+    let horizon = hf * 0.70;
+    let warm = p.warm.unwrap_or(p.accent);
+    let glow_c = p.primary.mix(p.secondary, 0.35);
+    let sky = [
+        (0.0, p.void.darken(0.55)),
+        (0.30, p.void.mix(p.primary, 0.22)),
+        (0.55, p.surface.mix(p.primary, 0.65)),
+        (0.70, p.primary.mix(p.secondary, 0.2).mix(p.text, 0.2)),
+    ];
+    let (mx, my, mr) = (wf * 0.64, hf * 0.34, hf * 0.15);
+    let moon = p.accent.mix(p.text, 0.55);
     let layers = [
-        towers(wf, wf * 0.04, wf * 0.08, hf * 0.30, hf * 0.58, 11),
-        towers(wf, wf * 0.035, wf * 0.07, hf * 0.18, hf * 0.42, 23),
-        towers(wf, wf * 0.05, wf * 0.10, hf * 0.08, hf * 0.26, 37),
+        towers(wf, wf * 0.03, wf * 0.06, hf * 0.22, hf * 0.42, 11),
+        towers(wf, wf * 0.035, wf * 0.07, hf * 0.12, hf * 0.30, 23),
+        towers(wf, wf * 0.05, wf * 0.09, hf * 0.05, hf * 0.17, 37),
     ];
-    let shades = [
-        p.surface.mix(p.primary, 0.18).darken(0.25),
-        p.void.mix(p.surface, 0.55),
-        p.void.darken(0.35),
-    ];
-    let neon = [p.primary, p.secondary, p.accent];
-    let scene = |x: f32, y: f32| -> Rgb {
-        let mut c = lerp_stops(
-            &[(0.0, p.void.darken(0.5)), (0.45, p.void.mix(p.surface, 0.5)), (0.80, p.surface.mix(p.primary, 0.35))],
-            y / street,
-        );
+    let neon = [p.primary, p.secondary, warm];
+    let above = |x: f32, y: f32| -> Rgb {
+        let mut c = lerp_stops(&sky, y / hf);
+        let d = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
+        c = c.mix(moon, halo(d, mr, hf * 0.45) * 0.45);
+        c = c.mix(moon, disc(d, mr));
+        let haze = lerp_stops(&sky, horizon / hf);
         for (l, layer) in layers.iter().enumerate() {
-            let Some((i, &(tx, bw, bh))) = layer.iter().enumerate().find(|(_, (tx, bw, _))| x >= *tx && x < tx + bw) else {
-                continue;
-            };
-            let top = street - bh;
+            let Some((i, tx, bw, bh)) = tower_at(layer, x) else { continue };
+            let top = horizon - bh;
+            // Antenna on some towers.
+            let mid = tx + bw * 0.5;
+            if l < 2 && hash(i as u32, l as u32 + 60) > 0.6 && (x - mid).abs() < 1.2 * sc && y > top - hf * 0.05 && y < top {
+                c = p.void.mix(haze, 0.5 - l as f32 * 0.2);
+            }
             if y < top {
-                // Neon glow spilling above the roof.
                 continue;
             }
-            c = shades[l];
+            // Further layers sink into the horizon glow.
+            let fog = [0.32, 0.14, 0.0][l];
+            c = p.void.darken(0.3 - l as f32 * 0.1).mix(haze, fog);
             let (u, v) = (x - tx, y - top);
+            // Rim light on the edge facing the moon.
+            let facing = if mid < mx { bw - u } else { u };
+            if facing < 2.5 * sc {
+                c = c.mix(moon, 0.35 - l as f32 * 0.08);
+            }
             if l > 0 {
-                // Window grid.
-                let (cw, ch) = (9.0 * sc, 13.0 * sc);
+                let (cw, ch) = (8.0 * sc, 12.0 * sc);
                 let (wx, wy) = ((u / cw) as u32, (v / ch) as u32);
-                let inside = (u % cw) > 3.0 * sc && (v % ch) > 5.0 * sc && u > 6.0 * sc && bw - u > 6.0 * sc;
-                if inside && hash(wx + i as u32 * 31, wy + l as u32 * 97) > 0.78 {
-                    c = p.accent.mix(p.secondary, hash(wx, wy + 5)).darken(0.35 + 0.2 * l as f32);
+                let inside = (u % cw) > 3.5 * sc && (v % ch) > 6.0 * sc && u > 5.0 * sc && bw - u > 5.0 * sc;
+                if inside && hash(wx + i as u32 * 31, wy + l as u32 * 97) > 0.8 {
+                    c = warm.mix(p.secondary, hash(wx, wy + 5) * 0.6).mix(c, 0.35);
                 }
             }
-            // A vertical neon sign on some towers.
-            let sign = hash(i as u32, l as u32 + 40);
-            if l > 0 && sign > 0.55 {
-                let (sx0, sw) = (bw * 0.18, (bw * 0.16).max(8.0 * sc));
-                let (sy0, sy1) = (bh * 0.12, bh * 0.55);
-                let col = neon[(sign * 30.0) as usize % 3];
-                let dx = (u - sx0 - sw / 2.0).abs() - sw / 2.0;
-                if v > sy0 && v < sy1 {
-                    if dx < 0.0 {
-                        let rung = ((v - sy0) / (14.0 * sc)).fract() < 0.7;
-                        c = if rung { col.mix(Rgb(255, 255, 255), 0.2) } else { col.darken(0.5) };
-                    } else {
-                        c = c.mix(col, (1.0 - smooth(0.0, 18.0 * sc, dx)) * 0.45);
-                    }
+            // A neon sign box on some front towers.
+            let s = hash(i as u32, l as u32 + 40);
+            if l == 2 && s > 0.5 && i % 2 == 1 {
+                let col = neon[(s * 31.0) as usize % 3];
+                let (sx0, sx1) = (bw * 0.15, bw * 0.85);
+                let (sy0, sy1) = (bh * 0.22, bh * 0.22 + hf * 0.035);
+                let dx = (sx0 - u).max(u - sx1).max(0.0);
+                let dy = (sy0 - v).max(v - sy1).max(0.0);
+                let out = (dx * dx + dy * dy).sqrt();
+                let inside = u > sx0 && u < sx1 && v > sy0 && v < sy1;
+                let border = inside && (u - sx0 < 2.0 * sc || sx1 - u < 2.0 * sc || v - sy0 < 2.0 * sc || sy1 - v < 2.0 * sc);
+                if border {
+                    c = col.mix(Rgb(255, 255, 255), 0.35);
+                } else if inside {
+                    let bar = ((u - sx0) / (7.0 * sc)).fract() < 0.55 && (v - sy0) > 6.0 * sc && sy1 - v > 6.0 * sc;
+                    c = if bar { col.mix(c, 0.25) } else { col.darken(0.6) };
+                } else {
+                    c = c.mix(col, halo(out, 0.0, 16.0 * sc) * 0.5);
                 }
             }
         }
@@ -315,404 +348,592 @@ fn city(t: &Theme, w: u32, h: u32) -> RgbImage {
     };
     RgbImage::from_fn(w, h, |ix, iy| {
         let (x, y) = (ix as f32 + 0.5, iy as f32 + 0.5);
-        let mut c = if y < street {
-            stars(scene(x, y), ix, iy, y, street * 0.35)
+        let c = if y < horizon {
+            stars(above(x, y), ix, iy, y, horizon * 0.5)
         } else {
-            // Wet street: a rippled, darkened mirror image.
-            let d = y - street;
-            let ripple = (y * 0.35 / sc).sin() * 3.0 * sc;
-            let m = scene(x + ripple, (street - d * 1.3).max(0.0));
-            p.void.darken(0.3).mix(m, 0.55 * (1.0 - smooth(0.0, hf - street, d) * 0.6))
+            // Water: a rippled, darkened mirror with bright glints.
+            let d = y - horizon;
+            let ripple = (y * 0.22 / sc).sin() * (1.5 + d * 0.02) * sc;
+            let m = above(x + ripple, (horizon - d * 1.15).max(0.0));
+            let depth = d / (hf - horizon);
+            let mut c = m.mix(p.void.darken(0.4), 0.35 + depth * 0.45);
+            let glint = ((y / (3.0 * sc)).floor() as u32, (x / (40.0 * sc)) as u32);
+            if hash(glint.1, glint.0) > 0.97 {
+                c = c.mix(m.lighten(0.4), 0.5);
+            }
+            c
         };
-        // Rain: thin slanted streaks.
-        let u = x + y * 0.22;
-        let colw = 11.0 * sc;
-        let col = (u / colw) as u32;
-        let seg = ((y + hash(col, 1) * hf) / (hf * 0.09)) as u32;
-        if (u / colw).fract() < 0.10 && hash(col, seg + 3) > 0.84 {
-            c = c.mix(p.text, 0.16);
-        }
-        // Street-level haze from the signs.
-        c = c.mix(p.primary, (1.0 - smooth(0.0, hf * 0.05, (y - street).abs())) * 0.22);
-        px(c)
+        // Horizon glow line, like the synthwave one.
+        let hd = (y - horizon).abs();
+        let c = c.mix(glow_c.mix(p.text, 0.4), (1.0 - smooth(0.0, 2.0 * sc, hd)) * 0.7);
+        px(c.mix(glow_c, halo(hd, 0.0, hf * 0.04) * 0.25))
     })
 }
 
-/// Moonlit night with a cherry tree in bloom on the right and petals drifting.
+/// Blossoms: (x, y, r), bucketed by column for speed.
+struct Blossoms {
+    cell: f32,
+    cols: Vec<Vec<(f32, f32, f32)>>,
+}
+
+impl Blossoms {
+    fn new(items: Vec<(f32, f32, f32)>, wf: f32, cell: f32) -> Blossoms {
+        let n = (wf / cell) as usize + 2;
+        let mut cols = vec![Vec::new(); n];
+        for b in items {
+            let (a, z) = (((b.0 - b.2) / cell).max(0.0) as usize, ((b.0 + b.2) / cell).max(0.0) as usize);
+            for col in cols.iter_mut().take(z.min(n - 1) + 1).skip(a.min(n - 1)) {
+                col.push(b);
+            }
+        }
+        Blossoms { cell, cols }
+    }
+    fn near(&self, x: f32) -> &[(f32, f32, f32)] {
+        self.cols.get((x / self.cell).max(0.0) as usize).map(|v| v.as_slice()).unwrap_or(&[])
+    }
+}
+
+/// Moonlit lake with a snow-capped peak, and a blossoming cherry branch
+/// reaching in from the top right; petals drift over the water.
 fn sakura(t: &Theme, w: u32, h: u32) -> RgbImage {
     let p = &t.colors;
     let (wf, hf) = (w as f32, h as f32);
     let sc = hf / 800.0;
-    let blossom = p.hair.unwrap_or(p.primary).mix(p.primary, 0.4);
-    let (mx, my, mr) = (wf * 0.64, hf * 0.30, hf * 0.15);
-    // Trunk and branches: (from, to, width).
-    let limbs = [
-        ((0.90, 1.02), (0.86, 0.62), 0.040),
-        ((0.86, 0.62), (0.74, 0.42), 0.022),
-        ((0.86, 0.62), (0.97, 0.36), 0.022),
-        ((0.80, 0.50), (0.78, 0.30), 0.014),
-        ((0.74, 0.42), (0.66, 0.40), 0.010),
-        ((0.93, 0.45), (1.02, 0.28), 0.012),
+    let horizon = hf * 0.70;
+    let pink = p.hair.unwrap_or(p.primary).mix(p.primary, 0.35);
+    let sky = [
+        (0.0, p.void.darken(0.5)),
+        (0.32, p.void.mix(p.surface, 0.8)),
+        (0.55, p.surface.mix(p.primary, 0.35)),
+        (0.70, p.primary.mix(p.text, 0.35)),
     ];
-    // Blossom clouds around the branch tips.
-    let mut blobs: Vec<(f32, f32, f32)> = Vec::new();
-    for (k, &(cx, cy)) in [(0.74, 0.40), (0.97, 0.34), (0.78, 0.28), (0.66, 0.39), (1.01, 0.27), (0.86, 0.36)].iter().enumerate() {
-        for j in 0..22u32 {
-            let a = hash(j, k as u32 + 70) * 6.283;
-            let d = hash(j, k as u32 + 80).sqrt() * 0.10;
-            blobs.push((wf * cx + a.cos() * d * hf * 1.3, hf * cy + a.sin() * d * hf * 0.6, hf * (0.018 + hash(j, k as u32 + 90) * 0.026)));
+    let (mx, my, mr) = (wf * 0.60, hf * 0.30, hf * 0.14);
+    let moon = p.text.mix(p.primary, 0.06);
+    let (fx, fw, fh) = (wf * 0.36, wf * 0.42, hf * 0.30);
+    // Branch: tapered segments from the top-right corner.
+    let limbs: Vec<((f32, f32), (f32, f32), f32)> = vec![
+        ((1.04, -0.04), (0.86, 0.16), 0.030),
+        ((0.86, 0.16), (0.72, 0.22), 0.018),
+        ((0.72, 0.22), (0.62, 0.20), 0.010),
+        ((0.86, 0.16), (0.80, 0.34), 0.014),
+        ((0.80, 0.34), (0.83, 0.44), 0.008),
+        ((0.95, 0.06), (0.98, 0.26), 0.012),
+        ((0.72, 0.22), (0.70, 0.31), 0.008),
+    ];
+    let mut items = Vec::new();
+    for (k, &((ax, ay), (bx, by), _)) in limbs.iter().enumerate() {
+        for j in 0..26u32 {
+            let tt = hash(j, k as u32 + 70);
+            let (cx, cy) = (wf * (ax + (bx - ax) * tt), hf * (ay + (by - ay) * tt));
+            let a = hash(j, k as u32 + 80) * 6.283;
+            let off = hf * 0.035 * hash(j, k as u32 + 85).sqrt();
+            items.push((cx + a.cos() * off, cy + a.sin() * off, hf * (0.010 + hash(j, k as u32 + 90) * 0.010)));
         }
     }
+    let blossoms = Blossoms::new(items, wf, hf * 0.05);
+    let above = |x: f32, y: f32| -> Rgb {
+        let mut c = lerp_stops(&sky, y / hf);
+        let d = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
+        c = c.mix(p.primary.mix(p.text, 0.5), halo(d, mr, hf * 0.5) * 0.4);
+        let crater = noise1(x / (mr * 0.3), 5) * noise1(y / (mr * 0.3), 6);
+        c = c.mix(moon.darken(crater * 0.10), disc(d, mr));
+        // A lone volcanic peak with a snow cap, lit from the moon side.
+        let k = ((x - fx).abs() / fw).min(1.0);
+        let peak = horizon - fh * (1.0 - k).powf(1.5) * (1.0 + 0.04 * noise1(x / (wf * 0.02), 9));
+        if y > peak {
+            // Moonlit right face, shadowed left; the change is gradual.
+            let lit = smooth(fx - fw * 0.15, fx + fw * 0.25, x);
+            let haze = lerp_stops(&sky, horizon / hf);
+            c = p.surface.darken(0.3).mix(haze, 0.3 + lit * 0.2);
+            // Snow above a ragged altitude line, thinning into streaks.
+            let snow_line = horizon - fh * (0.58 + 0.06 * noise1(x / (wf * 0.014), 4) + 0.05 * noise1(x / (wf * 0.005), 7));
+            if y < snow_line {
+                c = p.text.mix(p.secondary, 0.12).mix(haze, 0.15).darken(0.28 * (1.0 - lit));
+            }
+        }
+        let shore = horizon - hf * 0.03 * ridge(x / (wf * 0.1), 12);
+        if y > shore {
+            c = p.void.darken(0.25);
+        }
+        c
+    };
     RgbImage::from_fn(w, h, |ix, iy| {
         let (x, y) = (ix as f32 + 0.5, iy as f32 + 0.5);
-        let mut c = lerp_stops(&[(0.0, p.void.darken(0.45)), (0.55, p.surface.darken(0.1)), (1.0, p.primary.mix(p.surface, 0.55))], y / hf);
-        c = stars(c, ix, iy, y, hf * 0.6);
-        // Moon and halo.
-        let d = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
-        c = c.mix(p.secondary.mix(p.text, 0.5), (1.0 - smooth(mr, mr * 3.2, d)) * 0.22);
-        let moon = p.text.mix(p.accent, 0.08);
-        let crater = noise1(x / (mr * 0.35), 5) * noise1(y / (mr * 0.35), 6);
-        c = c.mix(moon.darken(crater * 0.18), 1.0 - smooth(mr - 1.5, mr + 1.5, d));
-        // Two hill layers.
-        let back = hf * (0.72 - 0.07 * ridge(x / (wf * 0.18), 3));
-        if y > back {
-            c = p.surface.mix(p.primary, 0.12).darken(0.35);
-        }
-        let front = hf * (0.84 - 0.05 * ridge(x / (wf * 0.12), 8));
-        if y > front {
-            c = p.void.darken(0.2);
-        }
-        // Tree.
+        let mut c = if y < horizon {
+            stars(above(x, y), ix, iy, y, horizon * 0.6)
+        } else {
+            let d = y - horizon;
+            let ripple = (y * 0.7 / sc).sin() * (1.5 + d * 0.02) * sc;
+            let m = above(x + ripple, (horizon - d * 1.1).max(0.0));
+            let mut c = m.mix(p.void.darken(0.35), 0.3 + d / (hf - horizon) * 0.4);
+            // Moonlight path on the water.
+            let lane = halo((x - mx).abs(), 0.0, mr * 0.9);
+            if hash((x / (30.0 * sc)) as u32, (y / (2.5 * sc)) as u32) > 0.55 {
+                c = c.mix(moon, lane * 0.55);
+            }
+            c
+        };
+        c = c.mix(p.primary.mix(p.text, 0.4), (1.0 - smooth(0.0, 1.5 * sc, (y - horizon).abs())) * 0.4);
+        // Branch and blossoms.
         for &((ax, ay), (bx, by), wd) in &limbs {
             let (dist, tt) = seg_dist(x, y, wf * ax, hf * ay, wf * bx, hf * by);
-            let half = hf * wd * (1.0 - tt * 0.45) / 2.0;
-            if dist < half {
-                c = p.void.darken(0.4).mix(p.surface, 0.15);
+            let half = hf * wd * (1.0 - tt * 0.5) / 2.0;
+            if dist < half + 1.0 {
+                c = c.mix(p.void.darken(0.5), 1.0 - smooth(half - 1.0, half + 1.0, dist));
             }
         }
-        // Later blobs sit in front; each is lit from the upper left.
-        for &(bx, by, r) in &blobs {
+        for &(bx, by, r) in blossoms.near(x) {
             let dd = ((x - bx).powi(2) + (y - by).powi(2)).sqrt();
-            let cover = 1.0 - smooth(r * 0.9, r, dd);
-            if cover > 0.0 {
-                let light = (((bx - x) + (by - y)) / (2.0 * r) * 0.5 + 0.5).clamp(0.0, 1.0);
-                let bloom = blossom.darken(0.35).mix(blossom.lighten(0.35), light);
-                c = c.mix(bloom, cover);
+            if dd < r * 2.2 {
+                c = c.mix(pink, halo(dd, r, r * 1.2) * 0.25);
+            }
+            let cov = disc(dd, r);
+            if cov > 0.0 {
+                // Five soft petals: brighter at the rim lobes, a darker heart.
+                let a = (y - by).atan2(x - bx) + bx;
+                let lobe = ((a * 2.5).cos() * 0.5 + 0.5) * (dd / r);
+                let lit = ((bx - x) + (by - y)) / (2.0 * r) * 0.5 + 0.5;
+                let col = pink.darken(0.25).mix(pink.lighten(0.45), (lit * 0.7 + lobe * 0.3).clamp(0.0, 1.0));
+                let col = if dd < r * 0.25 { p.accent.mix(pink, 0.4) } else { col };
+                c = c.mix(col, cov);
             }
         }
-        // Drifting petals.
-        let cell = 46.0 * sc;
+        // A few large drifting petals with a soft glow.
+        let cell = 90.0 * sc;
         let (cx, cy) = ((x / cell) as u32, (y / cell) as u32);
-        if hash(cx, cy + 300) > 0.80 {
+        if hash(cx, cy + 300) > 0.72 && x > wf * 0.3 {
             let (ox, oy) = (cell * (0.2 + hash(cx, cy + 301) * 0.6), cell * (0.2 + hash(cx, cy + 302) * 0.6));
             let (dx, dy) = (x - (cx as f32 * cell + ox), y - (cy as f32 * cell + oy));
             let a = hash(cx, cy + 303) * 3.14;
             let (rx, ry) = (dx * a.cos() + dy * a.sin(), -dx * a.sin() + dy * a.cos());
-            let e = (rx / (5.0 * sc)).powi(2) + (ry / (2.6 * sc)).powi(2);
-            if e < 1.0 {
-                c = c.mix(blossom.lighten(0.3), 0.9 * (1.0 - e * 0.5));
-            }
+            let e = (rx / (7.0 * sc)).powi(2) + (ry / (3.6 * sc)).powi(2);
+            c = c.mix(pink.lighten(0.3), (1.0 - smooth(0.7, 1.0, e)) * 0.95);
         }
         px(c)
     })
 }
 
-/// Cockpit HUD: hex mesh, targeting reticle with a radar sweep, blips,
-/// corner brackets and scanlines.
+/// Orbit cockpit: a planet's glowing limb below, a star flaring on the
+/// horizon, and a crisp HUD (reticle, pitch ladder, brackets, readouts).
 fn hud(t: &Theme, w: u32, h: u32) -> RgbImage {
     let p = &t.colors;
     let (wf, hf) = (w as f32, h as f32);
     let sc = hf / 800.0;
-    let (rx, ry, rr) = (wf * 0.68, hf * 0.50, hf * 0.32);
-    let sweep = 0.9f32;
+    let (pcx, pcy, pr) = (wf * 0.55, hf * 2.35, hf * 1.72);
+    let (sx, sy) = (wf * 0.80, hf * 0.62);
+    let line = p.secondary;
+    let (rx, ry, rr) = (wf * 0.66, hf * 0.40, hf * 0.20);
     RgbImage::from_fn(w, h, |ix, iy| {
         let (x, y) = (ix as f32 + 0.5, iy as f32 + 0.5);
-        let d = ((x - rx).powi(2) + (y - ry).powi(2)).sqrt();
-        let mut c = p.void.darken(0.35).mix(p.surface, (1.0 - smooth(0.0, hf * 0.9, d)) * 0.55);
-        // Hex mesh.
-        let size = 34.0 * sc;
-        let (qx, qy) = (x / (size * 1.732), y / (size * 1.5));
-        let row = qy.floor();
-        let off = if (row as i32) % 2 == 0 { 0.0 } else { 0.5 };
-        let (fx, fy) = ((qx + off).fract() - 0.5, qy.fract() - 0.5);
-        let edge = (fx.abs() * 1.732 * size).max((fx.abs() * 0.866 + fy.abs() * 1.5) * size);
-        let line = 1.0 - smooth(0.0, 1.4 * sc, (edge - size * 0.82).abs());
-        c = c.mix(p.secondary, line * 0.10);
-        // Reticle rings with ticks on the outer one.
-        for (k, r) in [rr, rr * 0.66, rr * 0.33].iter().enumerate() {
-            let ring = 1.0 - smooth(0.0, 1.6 * sc, (d - r).abs());
-            c = c.mix(p.secondary, ring * (0.75 - k as f32 * 0.15));
+        let mut c = lerp_stops(&[(0.0, p.void.darken(0.6)), (0.6, p.void.mix(p.surface, 0.6)), (0.75, p.surface.mix(p.primary, 0.3))], y / hf);
+        c = stars(c, ix, iy, y, hf * 0.75);
+        // Planet with banded clouds and an atmosphere rim.
+        let d = ((x - pcx).powi(2) + (y - pcy).powi(2)).sqrt();
+        c = c.mix(line.mix(p.primary, 0.3), halo(d, pr, hf * 0.12) * 0.55);
+        if d < pr {
+            let band = noise1((y - (pcy - pr)) / (hf * 0.018) + noise1(x / (wf * 0.08), 3) * 3.0, 7);
+            let ground = p.surface.mix(p.primary, 0.25).mix(p.void, 0.35).mix(p.secondary.darken(0.4), band * 0.35);
+            let shade = smooth(0.0, wf * 0.7, (x - sx).abs() + (y - sy).abs() * 2.0);
+            c = ground.darken(shade * 0.6);
+            c = c.mix(line.mix(Rgb(255, 255, 255), 0.3), (1.0 - smooth(0.0, hf * 0.012, pr - d)) * 0.85);
         }
+        // Star flare on the limb.
+        let sd = ((x - sx).powi(2) + (y - sy).powi(2)).sqrt();
+        c = c.mix(p.accent.mix(Rgb(255, 255, 255), 0.5), halo(sd, 0.0, hf * 0.18) * 0.6);
+        let streak = halo((y - sy).abs(), 0.0, 2.5 * sc) * halo((x - sx).abs(), 0.0, wf * 0.25);
+        c = c.mix(Rgb(255, 255, 255), streak * 0.8 + disc(sd, hf * 0.012));
+        // Reticle.
+        let rd = ((x - rx).powi(2) + (y - ry).powi(2)).sqrt();
+        let ring = |r: f32, wd: f32| 1.0 - smooth(0.0, wd * sc, (rd - r).abs());
         let ang = (y - ry).atan2(x - rx);
-        let tick = ((ang / 6.2832 * 72.0).fract() - 0.5).abs() < 0.08;
-        if tick && d > rr && d < rr + 12.0 * sc {
-            c = c.mix(p.secondary, 0.8);
+        let gap = ((ang * 4.0 / 3.14159).fract() - 0.5).abs() > 0.12;
+        let mut hudc = ring(rr, 1.5) * if gap { 1.0 } else { 0.0 } + ring(rr * 0.55, 1.2) * 0.7 + disc(rd, 3.0 * sc);
+        let tick = ((ang / 6.2832 * 48.0).fract() - 0.5).abs() < 0.07 && rd > rr + 4.0 * sc && rd < rr + 12.0 * sc;
+        if tick {
+            hudc += 0.7;
         }
-        // Crosshair with a gap in the middle.
         let (adx, ady) = ((x - rx).abs(), (y - ry).abs());
-        if (adx < 1.2 * sc || ady < 1.2 * sc) && d > rr * 0.12 && d < rr * 1.15 {
-            c = c.mix(p.secondary, 0.55);
+        if (ady < 1.0 * sc && adx > rr * 0.62 && adx < rr * 0.9) || (adx < 1.0 * sc && ady > rr * 0.62 && ady < rr * 0.9) {
+            hudc += 0.9;
         }
-        // Radar sweep fading behind the beam.
-        if d < rr {
-            let behind = (sweep - ang).rem_euclid(6.2832);
-            c = c.mix(p.secondary, (1.0 - smooth(0.0, 1.1, behind)) * 0.28);
-        }
-        // Blips.
-        let cell = 60.0 * sc;
-        let (bx, by) = ((x / cell) as u32, (y / cell) as u32);
-        if hash(bx, by + 500) > 0.93 {
-            let (cx, cy) = (bx as f32 * cell + cell * 0.5, by as f32 * cell + cell * 0.5);
-            let bd = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
-            if ((cx - rx).powi(2) + (cy - ry).powi(2)).sqrt() < rr * 0.95 {
-                c = c.mix(p.accent, (1.0 - smooth(2.0 * sc, 7.0 * sc, bd)) * 0.9);
+        // Pitch ladder either side of the reticle.
+        for k in [-2.0f32, -1.0, 1.0, 2.0] {
+            let ly = ry + k * hf * 0.09;
+            if (y - ly).abs() < 1.0 * sc && adx > rr * 1.25 && adx < rr * 1.6 {
+                hudc += 0.6;
             }
         }
+        c = c.mix(line, hudc.min(1.0) * 0.85);
         // Corner brackets.
         let m = hf * 0.06;
-        let (bxx, byy) = ((x - m).min(wf - m - x), (y - m).min(hf - m - y));
-        let arm = hf * 0.08;
-        let near_x = (x - m).abs() < 2.0 * sc || (wf - m - x).abs() < 2.0 * sc;
-        let near_y = (y - m).abs() < 2.0 * sc || (hf - m - y).abs() < 2.0 * sc;
-        if (near_x && byy > -2.0 && byy < arm) || (near_y && bxx > -2.0 && bxx < arm) {
-            c = c.mix(p.primary, 0.85);
+        let arm = hf * 0.07;
+        let (bx, by) = ((x - m).min(wf - m - x), (y - m).min(hf - m - y));
+        let nx = (x - m).abs() < 1.5 * sc || (wf - m - x).abs() < 1.5 * sc;
+        let ny = (y - m).abs() < 1.5 * sc || (hf - m - y).abs() < 1.5 * sc;
+        if (nx && by > -1.5 && by < arm) || (ny && bx > -1.5 && bx < arm) {
+            c = c.mix(p.primary, 0.9);
         }
-        // Readout bars, bottom right.
-        let (bl, bt) = (wf * 0.84, hf * 0.80);
-        if x > bl && y > bt && y < bt + hf * 0.1 {
-            let bar = ((y - bt) / (9.0 * sc)) as u32;
-            let len = (0.3 + hash(bar, 600) * 0.7) * wf * 0.09;
-            if ((y - bt) / (9.0 * sc)).fract() < 0.55 && x - bl < len {
-                c = c.mix(if bar % 4 == 1 { p.accent } else { p.primary }, 0.6);
+        // Readouts, bottom right.
+        let (bl, bt) = (wf * 0.82, hf * 0.12);
+        if x > bl && y > bt && y < bt + hf * 0.09 {
+            let row = ((y - bt) / (10.0 * sc)) as u32;
+            let len = (0.3 + hash(row, 600) * 0.7) * wf * 0.1;
+            if ((y - bt) / (10.0 * sc)).fract() < 0.4 && x - bl < len {
+                c = c.mix(if row == 2 { p.accent } else { line }, 0.75);
             }
         }
-        // Scanlines.
         if iy % 3 == 0 {
-            c = c.darken(0.12);
+            c = c.darken(0.06);
         }
         px(c)
     })
 }
 
-/// Four-shade handheld landscape: chunky pixels, ordered dithering, a sun,
-/// clouds, mountains and rolling hills.
+/// Handheld pixel art: a striped sun over a lake, mountains with snow,
+/// a row of pines and clouds, in exactly four shades.
 fn pixel(t: &Theme, w: u32, h: u32) -> RgbImage {
     let p = &t.colors;
     let shades = [p.void, p.surface, p.primary, p.accent];
-    let ps = (h / 160).max(1);
+    let ps = (h / 135).max(1);
     let (lw, lh) = ((w / ps) as f32, (h / ps) as f32);
-    const BAYER: [[f32; 4]; 4] = [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
-    let clouds = [(0.30, 0.18, 0.05), (0.36, 0.16, 0.06), (0.42, 0.19, 0.045), (0.78, 0.30, 0.04), (0.83, 0.28, 0.05)];
+    let clouds = [(0.18, 0.20, 0.06), (0.24, 0.17, 0.07), (0.31, 0.21, 0.05), (0.52, 0.12, 0.04), (0.57, 0.10, 0.05)];
     RgbImage::from_fn(w, h, |ix, iy| {
-        let (lx, ly) = ((ix / ps) as f32, (iy / ps) as f32);
+        let (lx, ly) = ((ix / ps) as f32 + 0.5, (iy / ps) as f32 + 0.5);
         let (u, v) = (lx / lw, ly / lh);
-        let dither = BAYER[(iy / ps) as usize % 4][(ix / ps) as usize % 4] / 16.0;
-        // Sky: lightest at the top, dithering to one shade darker lower down.
-        let mut level: f32 = if 1.0 - smooth(0.12, 0.5, v) > dither { 3.0 } else { 2.0 };
-        let (sx, sy) = (0.70 * lw, 0.26 * lh);
-        let sd = ((lx - sx).powi(2) + (ly - sy).powi(2)).sqrt();
-        if sd < lh * 0.09 {
-            level = 3.0;
-        } else if sd < lh * 0.11 {
-            level = 2.0;
-        }
-        for &(cx, cy, r) in &clouds {
-            let dx = (u - cx) * lw / lh;
-            if dx * dx + (v - cy).powi(2) * 4.0 < r * r {
-                level = 3.0;
+        let checker = ((ix / ps) + (iy / ps)) % 2 == 0;
+        let horizon = 0.64;
+        let scene = |u: f32, v: f32, refl: bool| -> usize {
+            // Sky in bands: light, a checker band, then mid.
+            let mut s = if v < 0.30 { 3 } else if v < 0.36 { if checker { 3 } else { 2 } } else { 2 };
+            let (sx, sy, sr) = (0.70, 0.42, 0.15);
+            let dx = (u - sx) * lw / lh;
+            let dd = (dx * dx + (v - sy).powi(2)).sqrt();
+            if dd < sr {
+                let stripe = v > sy && ((v - sy) / 0.028).fract() < 0.18 + (v - sy) * 4.0;
+                s = if stripe { 2 } else { 3 };
+            } else if dd < sr + 0.012 && !refl {
+                s = 3;
             }
-        }
-        let mountains = 0.64 - 0.34 * ridge(u * 2.6, 41);
-        if v > mountains {
-            // Snowy ridge line, then shading down into the valley.
-            level = if v < mountains + 0.012 { 2.0 } else if smooth(0.0, 0.25, v - mountains) > dither { 0.0 } else { 1.0 };
-        }
-        let hills = 0.80 - 0.06 * (u * 7.0).sin() * (0.5 + noise1(u * 4.0, 42));
-        if v > hills {
-            level = if v < hills + 0.012 { 2.0 } else { 0.0 };
-        }
-        px(shades[(level.floor() as i32).clamp(0, 3) as usize])
+            for &(cx, cy, r) in &clouds {
+                let ddx = (u - cx) * lw / lh;
+                let e = ddx * ddx + ((v - cy) * 1.7).powi(2);
+                if e < r * r {
+                    s = if v > cy + r * 0.40 { 2 } else { 3 };
+                }
+            }
+            let m = horizon - 0.30 * ridge(u * 2.4, 41).powf(1.4);
+            if v > m {
+                let snow = v < m + 0.03 && m < horizon - 0.20;
+                s = if snow { 3 } else if v < m + 0.006 { 2 } else { 1 };
+            }
+            // Pines along the shore.
+            let tw = 0.022;
+            let i = (u / tw).floor();
+            let tu = u / tw - i;
+            let th = 0.05 + hash(i as i32 as u32, 9) * 0.05;
+            let tier = ((horizon - v) / th * 3.0).fract();
+            let half = (1.0 - (horizon - v) / th) * 0.5 * (0.6 + tier * 0.4);
+            if v < horizon && v > horizon - th && (tu - 0.5).abs() < half {
+                s = 0;
+            }
+            s
+        };
+        let s = if v < horizon {
+            scene(u, v, false)
+        } else if v > 0.86 {
+            // Grassy foreground.
+            let tuft = (u * 60.0).sin() * 0.008;
+            if v < 0.865 + tuft { 1 } else { 0 }
+        } else {
+            // Lake: dark water, a few ripple dashes, and the sun's path.
+            let row = (v * lh) as u32;
+            let dash = |w: f32| ((u * lw) / w) as u32;
+            let path = ((u - 0.70) * lw / lh).abs() < 0.13 - (v - horizon) * 0.2;
+            if path && row % 3 != 0 {
+                if hash(dash(5.0), row) > 0.25 { 3 } else { 2 }
+            } else if row % 4 == 0 && hash(dash(9.0), row + 50) > 0.7 {
+                2
+            } else {
+                1
+            }
+        };
+        px(shades[s])
     })
 }
 
-/// Dusk over a hillside village: a huge low moon, layered mountains, tiled
-/// roofs with upturned eaves, a pagoda and glowing paper lanterns.
+/// Dusk over a hillside village: a huge rising moon, mountain layers in
+/// haze, curved roofs with rim light and warm windows, a five-tier pagoda,
+/// lanterns on a string and birds.
 fn rooftops(t: &Theme, w: u32, h: u32) -> RgbImage {
     let p = &t.colors;
     let (wf, hf) = (w as f32, h as f32);
     let sc = hf / 800.0;
     let warm = p.warm.unwrap_or(p.primary);
-    let (mx, my, mr) = (wf * 0.66, hf * 0.42, hf * 0.22);
-    let houses = towers(wf, wf * 0.07, wf * 0.12, hf * 0.06, hf * 0.15, 61);
-    let silhouette = p.void.darken(0.35);
-    // Roof profile: 0 at the ridge, 1 at the eave tips, curving up at the ends.
-    let roof = |u: f32| -> f32 { let k = (u - 0.5).abs() * 2.0; k.powf(0.7) - (k - 0.85).max(0.0) * 3.0 };
+    let sky = [
+        (0.0, p.void.darken(0.4)),
+        (0.28, p.surface.mix(p.void, 0.3)),
+        (0.48, p.surface.mix(p.primary, 0.35)),
+        (0.63, p.primary.mix(warm, 0.4)),
+        (0.74, p.accent.mix(warm, 0.35)),
+    ];
+    let (mx, my, mr) = (wf * 0.64, hf * 0.47, hf * 0.21);
+    let moon = p.accent.mix(p.text, 0.6);
+    let houses = towers(wf, wf * 0.06, wf * 0.11, hf * 0.04, hf * 0.11, 61);
+    let dark = p.void.darken(0.4);
+    let roof = |u: f32| -> f32 {
+        let k = (u - 0.5).abs() * 2.0;
+        k.powf(0.65) - (k - 0.82).max(0.0) * 4.0
+    };
+    let base = hf * 0.88;
     RgbImage::from_fn(w, h, |ix, iy| {
         let (x, y) = (ix as f32 + 0.5, iy as f32 + 0.5);
-        let sky = lerp_stops(
-            &[(0.0, p.void.darken(0.3)), (0.35, p.surface), (0.62, p.primary.mix(p.surface, 0.45)), (0.80, warm.mix(p.accent, 0.3))],
-            y / hf,
-        );
-        let mut c = stars(sky, ix, iy, y, hf * 0.35);
-        // Moon.
+        let skyc = lerp_stops(&sky, y / hf);
+        let mut c = stars(skyc, ix, iy, y, hf * 0.32);
         let d = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
-        c = c.mix(p.accent, (1.0 - smooth(mr, mr * 2.4, d)) * 0.25);
-        c = c.mix(p.accent.mix(p.text, 0.55), 1.0 - smooth(mr - 1.5, mr + 1.5, d));
-        // Mountain layers.
-        let far = hf * (0.62 - 0.16 * ridge(x / (wf * 0.22), 51));
-        if y > far {
-            c = p.surface.mix(p.primary, 0.25).darken(0.15).mix(sky, 0.25);
-        }
-        let near = hf * (0.72 - 0.10 * ridge(x / (wf * 0.15), 53));
-        if y > near {
-            c = p.surface.darken(0.45);
-        }
-        // Village roofs along the bottom.
-        let base = hf * 0.86;
-        if let Some((i, &(tx, bw, bh))) = houses.iter().enumerate().find(|(_, (tx, bw, _))| x >= *tx && x < tx + bw) {
-            let u = (x - tx) / bw;
-            let ridge_y = base - bh - hf * 0.05;
-            let roof_y = ridge_y + roof(u) * hf * 0.045;
-            if y > roof_y {
-                c = silhouette;
-                // Warm windows under the eaves.
-                let (wu, wv) = (u * 5.0, (y - (base - bh * 0.6)) / (hf * 0.016));
-                if wv > 0.0 && wv < 1.0 && wu.fract() > 0.4 && wu.fract() < 0.7 && hash(wu as u32 + i as u32 * 7, 77) > 0.6 {
-                    c = warm.mix(p.accent, 0.3).darken(0.15);
+        c = c.mix(p.accent, halo(d, mr, hf * 0.55) * 0.35);
+        let crater = noise1(x / (mr * 0.25), 15) * noise1(y / (mr * 0.25), 16);
+        c = c.mix(moon.darken(crater * 0.12), disc(d, mr));
+        // Birds crossing the moon.
+        for k in 0..4u32 {
+            let (bx, by) = (mx - mr * (0.2 + k as f32 * 0.28), my - mr * (0.3 - hash(k, 5) * 0.5));
+            let s = (8.0 + hash(k, 6) * 5.0) * sc;
+            let dx = (x - bx) / s;
+            if dx.abs() < 1.0 {
+                let wing = by - s * 0.45 * (1.0 - (dx.abs() - 0.5).abs() * 2.0).max(0.0) + s * 0.25 * dx.abs();
+                if (y - wing).abs() < 1.3 * sc {
+                    c = dark;
                 }
             }
         }
-        // Pagoda on the right: three shrinking tiers.
-        let (pcx, pbase) = (wf * 0.87, hf * 0.80);
-        for k in 0..3 {
+        // Mountain layers, each a step further from the haze.
+        let haze = lerp_stops(&sky, 0.70);
+        let ranges = [(0.60, 0.20, 51, 0.65), (0.70, 0.14, 53, 0.40), (0.78, 0.09, 55, 0.18)];
+        for (k, &(b, a, seed, fog)) in ranges.iter().enumerate() {
+            let top = hf * (b - a * ridge(x / (wf * (0.25 - k as f32 * 0.05)), seed));
+            if y > top {
+                c = p.void.mix(p.surface, 0.4).mix(haze, fog);
+                // Mist pooling at the foot.
+                c = c.mix(haze.lighten(0.1), halo(hf * b - y, 0.0, hf * 0.05) * 0.35);
+            }
+        }
+        // Village roofs.
+        if let Some((i, tx, bw, bh)) = tower_at(&houses, x) {
+            let u = (x - tx) / bw;
+            let ridge_y = base - bh - hf * 0.045;
+            let roof_y = ridge_y + roof(u) * hf * 0.04;
+            if y > roof_y {
+                c = dark;
+                if y - roof_y < 2.0 * sc {
+                    c = dark.mix(warm, 0.55);
+                }
+                let (wu, wv) = (u * 5.0, (y - (base - bh * 0.55)) / (hf * 0.018));
+                if (0.0..1.0).contains(&wv) && wu.fract() > 0.38 && wu.fract() < 0.68 && hash(wu as u32 + i as u32 * 7, 77) > 0.55 {
+                    c = warm.mix(p.accent, 0.5);
+                }
+            }
+        }
+        // Five-tier pagoda.
+        let (pcx, pbase) = (wf * 0.86, hf * 0.86);
+        for k in 0..5 {
             let k = k as f32;
-            let half = hf * (0.12 - k * 0.028);
-            let tier_top = pbase - hf * (0.10 + k * 0.10);
+            let half = hf * (0.10 - k * 0.014);
+            let tier_y = pbase - hf * (0.06 + k * 0.07);
             let u = (x - pcx) / half * 0.5 + 0.5;
             if (0.0..=1.0).contains(&u) {
-                let eave = tier_top + roof(u) * hf * 0.03;
-                let body = (x - pcx).abs() < half * 0.6 && y > tier_top && y < tier_top + hf * 0.10;
-                if (y > eave && y < tier_top + hf * 0.035) || body {
-                    c = silhouette;
+                let eave = tier_y + roof(u) * hf * 0.028;
+                let body = (x - pcx).abs() < half * 0.55 && y > tier_y && y < tier_y + hf * 0.07;
+                if (y > eave && y < tier_y + hf * 0.03) || body {
+                    c = dark;
+                    if (y - eave).abs() < 1.6 * sc && y < tier_y + hf * 0.03 {
+                        c = dark.mix(warm, 0.6);
+                    }
                 }
             }
         }
-        if (x - pcx).abs() < 2.0 * sc && y > pbase - hf * 0.40 && y < pbase - hf * 0.30 {
-            c = silhouette;
+        if (x - pcx).abs() < 1.8 * sc && y > pbase - hf * 0.50 && y < pbase - hf * 0.36 {
+            c = dark;
         }
         if y > base {
-            c = silhouette;
+            c = dark;
         }
-        // Paper lanterns on a string across the left-middle.
-        for k in 0..7u32 {
-            let lx = wf * (0.30 + k as f32 * 0.06);
-            let ly = hf * 0.74 + ((k as f32 * 0.9).sin() * 0.5 + 0.5) * hf * 0.03;
-            let (dx, dy) = ((x - lx) / (11.0 * sc), (y - ly) / (14.0 * sc));
+        // Lanterns on a sagging string.
+        let (l0, l1) = (wf * 0.32, wf * 0.74);
+        if x > l0 && x < l1 {
+            let tt = (x - l0) / (l1 - l0);
+            let sy = hf * 0.70 + (tt * 3.14159).sin() * hf * 0.05;
+            if (y - sy).abs() < 0.9 * sc {
+                c = dark;
+            }
+        }
+        for k in 0..9u32 {
+            let tt = (k as f32 + 0.5) / 9.0;
+            let lx = l0 + (l1 - l0) * tt;
+            let ly = hf * 0.70 + (tt * 3.14159).sin() * hf * 0.05 + 16.0 * sc;
+            let (dx, dy) = ((x - lx) / (10.0 * sc), (y - ly) / (13.0 * sc));
             let r = (dx * dx + dy * dy).sqrt();
-            c = c.mix(warm, (1.0 - smooth(1.0, 4.5, r)) * 0.35);
+            c = c.mix(warm, halo(r, 1.0, 4.0) * 0.45);
             if r < 1.0 {
-                c = warm.mix(p.accent, 0.45 * (1.0 - r));
+                let ribs = ((dy * 3.0).fract() < 0.15) as i32 as f32;
+                c = warm.mix(p.accent, 0.55 * (1.0 - r)).darken(ribs * 0.25);
             }
         }
         px(c)
     })
 }
 
-/// Misty forest at twilight: layered pine ridges fading into fog, light
-/// shafts from the upper right and fireflies.
+/// Sunrise in a misty pine forest: a glowing sun low in the trees, god rays,
+/// five ridges of pines fading into fog, and fireflies.
 fn forest(t: &Theme, w: u32, h: u32) -> RgbImage {
     let p = &t.colors;
     let (wf, hf) = (w as f32, h as f32);
     let sc = hf / 800.0;
-    let mist = p.muted.mix(p.text, 0.35);
-    let layers: [(f32, f32, u32); 4] = [(0.50, 0.16, 81), (0.62, 0.15, 83), (0.75, 0.14, 85), (0.90, 0.13, 87)];
+    let warm = p.warm.unwrap_or(p.accent);
+    let sky = [
+        (0.0, p.void.mix(p.surface, 0.5)),
+        (0.30, p.surface.mix(p.secondary, 0.35)),
+        (0.52, p.secondary.mix(p.accent, 0.35).mix(p.text, 0.2)),
+        (0.62, p.accent.mix(p.text, 0.45)),
+    ];
+    let (sx, sy) = (wf * 0.66, hf * 0.50);
+    let sun = p.accent.mix(Rgb(255, 255, 255), 0.6);
+    let layers: [(f32, f32, u32, f32); 5] = [(0.52, 0.10, 81, 0.80), (0.60, 0.12, 83, 0.62), (0.69, 0.14, 85, 0.42), (0.79, 0.16, 87, 0.20), (0.92, 0.20, 89, 0.0)];
     RgbImage::from_fn(w, h, |ix, iy| {
         let (x, y) = (ix as f32 + 0.5, iy as f32 + 0.5);
-        let mut c = lerp_stops(&[(0.0, p.void.mix(p.surface, 0.4)), (0.45, p.surface.mix(mist, 0.35)), (0.75, mist.mix(p.accent, 0.12))], y / hf);
-        // Light shafts fanning from the upper right.
-        let ang = (y + hf * 0.2).atan2(wf * 1.05 - x);
-        let shaft = ((ang * 9.0).sin() * 0.5 + 0.5).powi(6) * (1.0 - smooth(0.0, hf * 0.9, y));
-        c = c.mix(p.accent.mix(p.text, 0.5), shaft * 0.16);
-        for (k, &(base, amp, seed)) in layers.iter().enumerate() {
-            // Pine tops: triangles of varying height along a rolling ridge.
-            let sp = wf * (0.022 + k as f32 * 0.008);
+        let mut c = lerp_stops(&sky, y / hf);
+        let d = ((x - sx).powi(2) + (y - sy).powi(2)).sqrt();
+        c = c.mix(sun, halo(d, hf * 0.05, hf * 0.5) * 0.6);
+        c = c.mix(sun, disc(d, hf * 0.06));
+        let fogc = lerp_stops(&sky, 0.58).mix(sun, 0.15);
+        for (k, &(b, a, seed, fog)) in layers.iter().enumerate() {
+            // Pines: tiered triangles of varying height on a rolling base.
+            let sp = wf * (0.018 + k as f32 * 0.009);
             let i = (x / sp).floor();
-            let u = x / sp - i;
-            let tall = 0.4 + hash(i as i32 as u32, seed) * 0.6;
-            let peak = (1.0 - (u - 0.5).abs() * 2.0).max(0.0);
-            let rolling = hf * (base - 0.06 * ridge(x / (wf * 0.2), seed + 1));
-            let top = rolling - hf * amp * tall * peak.powf(0.8);
-            if y > top {
-                let depth = k as f32 / 3.0;
-                c = mist.mix(p.surface, 0.3).mix(p.void.darken(0.3), 0.25 + depth * 0.75);
-                // Fog pooling at the foot of each layer.
-                c = c.mix(mist, (1.0 - smooth(0.0, hf * 0.07, rolling - y + hf * 0.04)) * 0.3 * (1.0 - depth));
+            let u = x / sp - i + (hash(i as i32 as u32, seed + 3) - 0.5) * 0.3;
+            let tall = 0.5 + hash(i as i32 as u32, seed) * 0.5;
+            let rolling = hf * (b - 0.05 * ridge(x / (wf * 0.22), seed + 1));
+            let th = hf * a * tall;
+            let rel = ((rolling - y) / th).clamp(0.0, 1.0);
+            let tier = (rel * 4.0).fract();
+            let half = (1.0 - rel) * 0.5 * (0.75 + 0.25 * (1.0 - tier));
+            if y > rolling || ((u - 0.5).abs() < half && y > rolling - th) {
+                c = p.void.mix(p.surface, 0.35).mix(fogc, fog);
+                // Sun-side rim on the nearer trees.
+                if k >= 2 && (u - 0.5).abs() > half - 0.06 && (u > 0.5) == (x < sx) && y < rolling {
+                    c = c.mix(sun, 0.25 * (1.0 - fog));
+                }
+            }
+            // Fog band at the foot of each ridge.
+            if k < 4 {
+                c = c.mix(fogc, halo((y - rolling).abs(), 0.0, hf * 0.035) * 0.35);
             }
         }
-        // Fireflies in the lower half.
-        let cell = 52.0 * sc;
+        // God rays from the sun.
+        let ang = (y - sy).atan2(x - sx);
+        let ray = ((ang * 11.0 + noise1(ang * 6.0, 3) * 2.0).sin() * 0.5 + 0.5).powi(4);
+        c = c.mix(sun, ray * halo(d, 0.0, hf * 0.9) * 0.22);
+        // Fireflies over the darker lower half.
+        let cell = 60.0 * sc;
         let (cx, cy) = ((x / cell) as u32, (y / cell) as u32);
-        if y > hf * 0.45 && hash(cx, cy + 700) > 0.86 {
+        if y > hf * 0.62 && hash(cx, cy + 700) > 0.82 {
             let (fx, fy) = (cx as f32 * cell + cell * hash(cx, cy + 701), cy as f32 * cell + cell * hash(cx, cy + 702));
             let fd = ((x - fx).powi(2) + (y - fy).powi(2)).sqrt();
-            c = c.mix(p.accent, (1.0 - smooth(1.0 * sc, 9.0 * sc, fd)) * 0.85);
+            c = c.mix(warm.mix(p.accent, 0.6), halo(fd, 1.5 * sc, 10.0 * sc) * 0.8);
+            c = c.mix(Rgb(255, 255, 230), disc(fd, 1.8 * sc));
         }
         px(c)
     })
 }
 
-/// Magical-girl sky: pastel gradient, four-point sparkles, a crescent moon,
-/// a shooting star and puffy clouds along the bottom.
+/// Magical-girl night: a glowing crescent, sparkles, a shooting star, a
+/// fairy-tale castle on a far cloud bank and lit puffy clouds in front.
 fn starlight(t: &Theme, w: u32, h: u32) -> RgbImage {
     let p = &t.colors;
     let (wf, hf) = (w as f32, h as f32);
     let sc = hf / 800.0;
-    let (mx, my, mr) = (wf * 0.74, hf * 0.27, hf * 0.12);
-    let sparkle_cols = [p.accent, p.text, p.secondary, p.primary.lighten(0.3)];
-    let cloud_col = p.primary.mix(p.text, 0.55);
-    RgbImage::from_fn(w, h, |ix, iy| {
-        let (x, y) = (ix as f32 + 0.5, iy as f32 + 0.5);
-        let mut c = lerp_stops(
-            &[(0.0, p.void.mix(p.surface, 0.3)), (0.5, p.surface.mix(p.primary, 0.25)), (0.85, p.primary.mix(p.secondary, 0.35).mix(p.text, 0.25))],
-            y / hf,
-        );
-        c = stars(c, ix, iy, y, hf * 0.7);
-        // Crescent moon: a disc with an offset disc cut out.
-        let d1 = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
-        let d2 = ((x - mx - mr * 0.45).powi(2) + (y - my + mr * 0.2).powi(2)).sqrt();
-        c = c.mix(p.accent, (1.0 - smooth(mr, mr * 2.6, d1)) * 0.18);
-        let crescent = (1.0 - smooth(mr - 1.5, mr + 1.5, d1)) * smooth(mr * 0.85 - 1.5, mr * 0.85 + 1.5, d2);
-        c = c.mix(p.accent.mix(p.text, 0.4), crescent);
-        // Shooting star.
-        let (ax, ay, bx, by) = (wf * 0.40, hf * 0.10, wf * 0.58, hf * 0.22);
-        let (sd, st) = seg_dist(x, y, ax, ay, bx, by);
-        c = c.mix(p.text, (1.0 - smooth(0.0, 2.5 * sc * (0.3 + st), sd)) * st * 0.9);
-        // Four-point sparkles.
-        let cell = 95.0 * sc;
-        let (gx, gy) = ((x / cell) as u32, (y / cell) as u32);
-        let r = hash(gx, gy + 900);
-        if r > 0.62 && y < hf * 0.8 {
-            let (sx, sy) = (gx as f32 * cell + cell * (0.25 + hash(gx, gy + 901) * 0.5), gy as f32 * cell + cell * (0.25 + hash(gx, gy + 902) * 0.5));
-            let size = cell * (0.12 + hash(gx, gy + 903) * 0.22);
-            let (dx, dy) = ((x - sx).abs(), (y - sy).abs());
-            let arm = |a: f32, b: f32| (1.0 - smooth(0.0, size, a)) * (1.0 - smooth(0.0, size * 0.09 * (1.0 - a / size).max(0.05), b));
-            let glow = 1.0 - smooth(0.0, size * 0.35, (dx * dx + dy * dy).sqrt());
-            let k = arm(dx, dy).max(arm(dy, dx)).max(glow * 0.6);
-            c = c.mix(sparkle_cols[(r * 100.0) as usize % 4], k);
-        }
-        // Clouds: a row of overlapping puffs along the bottom.
-        let mut top = hf;
-        for k in 0..14u32 {
-            let cx = wf * (k as f32 / 13.0);
-            let r = hf * (0.08 + hash(k, 950) * 0.07);
-            let cy = hf * 0.97 - hash(k, 951) * hf * 0.04;
+    let warm = p.warm.unwrap_or(p.accent);
+    let sky = [
+        (0.0, p.void.darken(0.3)),
+        (0.30, p.surface.mix(p.hair2.unwrap_or(p.primary), 0.35)),
+        (0.58, p.primary.mix(p.surface, 0.35)),
+        (0.78, warm.mix(p.primary, 0.45).mix(p.text, 0.2)),
+    ];
+    let (mx, my, mr) = (wf * 0.72, hf * 0.26, hf * 0.12);
+    let moon = p.accent.mix(p.text, 0.45);
+    let sparkle_cols = [p.accent, p.text, p.secondary, p.text];
+    let puffs = |seed: u32, base: f32, n: u32, rmin: f32, rmax: f32, x: f32| -> f32 {
+        let mut top = f32::MAX;
+        for k in 0..n {
+            let cx = wf * ((k as f32 + hash(k, seed) * 0.6) / (n as f32 - 1.0));
+            let r = hf * (rmin + hash(k, seed + 1) * (rmax - rmin));
+            let cy = hf * base - hash(k, seed + 2) * hf * 0.03 + r * 0.85;
             let dx = x - cx;
             if dx.abs() < r {
                 top = top.min(cy - (r * r - dx * dx).sqrt());
             }
         }
-        if y > top {
-            c = cloud_col.mix(p.primary.mix(p.surface, 0.4), ((y - top) / (hf * 0.12)).min(1.0) * 0.6);
+        top
+    };
+    RgbImage::from_fn(w, h, |ix, iy| {
+        let (x, y) = (ix as f32 + 0.5, iy as f32 + 0.5);
+        let mut c = stars(lerp_stops(&sky, y / hf), ix, iy, y, hf * 0.65);
+        // Crescent with a wide glow.
+        let d1 = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
+        let d2 = ((x - mx - mr * 0.42).powi(2) + (y - my + mr * 0.22).powi(2)).sqrt();
+        c = c.mix(p.primary.mix(p.accent, 0.5), halo(d1, mr, hf * 0.4) * 0.35);
+        c = c.mix(moon, disc(d1, mr) * (1.0 - disc(d2, mr * 0.86)));
+        // Shooting star with a glowing tail.
+        let (ax, ay, bx, by) = (wf * 0.30, hf * 0.08, wf * 0.50, hf * 0.20);
+        let (sd, st) = seg_dist(x, y, ax, ay, bx, by);
+        c = c.mix(p.secondary.mix(p.text, 0.5), halo(sd, 0.0, 6.0 * sc * (0.2 + st)) * st * 0.7);
+        c = c.mix(Rgb(255, 255, 255), disc(sd, 1.4 * sc * (0.3 + st)) * st);
+        c = c.mix(Rgb(255, 255, 255), halo(((x - bx).powi(2) + (y - by).powi(2)).sqrt(), 0.0, 14.0 * sc));
+        // Sparkles: four-point stars with a soft core.
+        let cell = 130.0 * sc;
+        let (gx, gy) = ((x / cell) as u32, (y / cell) as u32);
+        let r = hash(gx, gy + 900);
+        if r > 0.55 && y < hf * 0.72 {
+            let (sx, sy) = (gx as f32 * cell + cell * (0.2 + hash(gx, gy + 901) * 0.6), gy as f32 * cell + cell * (0.2 + hash(gx, gy + 902) * 0.6));
+            let size = cell * (0.08 + hash(gx, gy + 903).powi(2) * 0.30);
+            let (dx, dy) = ((x - sx).abs(), (y - sy).abs());
+            let arm = |a: f32, b: f32| (1.0 - smooth(0.0, size, a)) * (1.0 - smooth(0.0, 1.2 * sc + size * 0.05 * (1.0 - a / size).max(0.0), b));
+            let core = halo((dx * dx + dy * dy).sqrt(), 0.0, size * 0.4);
+            let k = arm(dx, dy).max(arm(dy, dx)).max(core * 0.8);
+            c = c.mix(sparkle_cols[(r * 100.0) as usize % 4], k);
+        }
+        // Far cloud bank with a castle.
+        let far = puffs(960, 0.70, 24, 0.05, 0.08, x);
+        let (kx, kbase) = (wf * 0.40, hf * 0.66);
+        let spires = [(-0.050, 0.10, 0.012), (-0.022, 0.16, 0.016), (0.0, 0.22, 0.020), (0.024, 0.15, 0.015), (0.052, 0.11, 0.012)];
+        let castle_c = p.surface.mix(p.void, 0.3).mix(lerp_stops(&sky, 0.62), 0.25);
+        for &(ox, tall, half) in &spires {
+            let cx = kx + ox * wf;
+            let top = kbase - tall * hf;
+            let cone = top - hf * 0.05;
+            let in_tower = (x - cx).abs() < half * wf && y > top && y < kbase;
+            let in_cone = y > cone && y <= top && (x - cx).abs() < half * wf * 1.3 * (y - cone) / (top - cone);
+            if in_tower || in_cone {
+                c = castle_c;
+                let row = ((y - top) / (hf * 0.045)) as u32;
+                if in_tower && (x - cx).abs() < half * wf * 0.22 && ((y - top) / (hf * 0.045)).fract() < 0.35 && hash(row, (ox * 1000.0) as i32 as u32) > 0.5 {
+                    c = warm.mix(p.accent, 0.5);
+                }
+            }
+        }
+        if (x - kx).abs() < wf * 0.06 && y > kbase - hf * 0.05 && y < kbase {
+            c = castle_c;
+        }
+        if y > far {
+            let k = ((y - far) / (hf * 0.06)).min(1.0);
+            c = p.primary.mix(p.text, 0.35).mix(p.primary.mix(p.surface, 0.3), k);
+        }
+        // Near clouds: lit tops, shaded bellies.
+        let near = puffs(970, 0.86, 16, 0.07, 0.11, x);
+        if y > near {
+            let k = ((y - near) / (hf * 0.10)).min(1.0);
+            c = p.text.mix(p.primary, 0.25).mix(p.primary.mix(p.hair2.unwrap_or(p.surface), 0.45), k);
+            if y - near < 2.0 * sc {
+                c = c.mix(Rgb(255, 255, 255), 0.6);
+            }
         }
         px(c)
     })

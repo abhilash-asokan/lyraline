@@ -251,19 +251,19 @@ Eight built-in themes. **Miami Vice** is the default. Lyra, the wordmark and the
 <table>
 <tr>
 <td><img src="assets/readme/wallpaper-miami-vice.png" alt="miami-vice wallpaper: synthwave sunset"><p align="center"><b>miami-vice</b> · synthwave sunset</p></td>
-<td><img src="assets/readme/wallpaper-tokyo-neon.png" alt="tokyo-neon wallpaper: rainy neon city"><p align="center"><b>tokyo-neon</b> · neon city in the rain</p></td>
+<td><img src="assets/readme/wallpaper-tokyo-neon.png" alt="tokyo-neon wallpaper: moonlit skyline with neon signs over water"><p align="center"><b>tokyo-neon</b> · moonlit skyline over the water</p></td>
 </tr>
 <tr>
-<td><img src="assets/readme/wallpaper-sakura-cyber.png" alt="sakura-cyber wallpaper: cherry tree under a full moon"><p align="center"><b>sakura-cyber</b> · cherry blossoms by moonlight</p></td>
-<td><img src="assets/readme/wallpaper-mecha-hud.png" alt="mecha-hud wallpaper: cockpit targeting HUD"><p align="center"><b>mecha-hud</b> · cockpit radar</p></td>
+<td><img src="assets/readme/wallpaper-sakura-cyber.png" alt="sakura-cyber wallpaper: cherry branch, snowy peak and moonlit lake"><p align="center"><b>sakura-cyber</b> · cherry blossoms, a snowy peak and a moonlit lake</p></td>
+<td><img src="assets/readme/wallpaper-mecha-hud.png" alt="mecha-hud wallpaper: targeting HUD over a planet horizon"><p align="center"><b>mecha-hud</b> · cockpit HUD over a glowing planet</p></td>
 </tr>
 <tr>
-<td><img src="assets/readme/wallpaper-gameboy-pocket.png" alt="gameboy-pocket wallpaper: four-shade pixel landscape"><p align="center"><b>gameboy-pocket</b> · four-shade pixel hills</p></td>
+<td><img src="assets/readme/wallpaper-gameboy-pocket.png" alt="gameboy-pocket wallpaper: pixel lake with a striped sun"><p align="center"><b>gameboy-pocket</b> · four-shade pixel lake at sunset</p></td>
 <td><img src="assets/readme/wallpaper-shinobi-dusk.png" alt="shinobi-dusk wallpaper: village roofs and pagoda under a huge moon"><p align="center"><b>shinobi-dusk</b> · village rooftops at moonrise</p></td>
 </tr>
 <tr>
-<td><img src="assets/readme/wallpaper-spirit-forest.png" alt="spirit-forest wallpaper: misty pine forest with fireflies"><p align="center"><b>spirit-forest</b> · misty pines and fireflies</p></td>
-<td><img src="assets/readme/wallpaper-magical-starlight.png" alt="magical-starlight wallpaper: crescent moon, sparkles and pink clouds"><p align="center"><b>magical-starlight</b> · sparkles over pink clouds</p></td>
+<td><img src="assets/readme/wallpaper-spirit-forest.png" alt="spirit-forest wallpaper: sun rising through misty pines"><p align="center"><b>spirit-forest</b> · sunrise through misty pines</p></td>
+<td><img src="assets/readme/wallpaper-magical-starlight.png" alt="magical-starlight wallpaper: castle on pink clouds under a crescent moon"><p align="center"><b>magical-starlight</b> · a castle in the clouds under a crescent moon</p></td>
 </tr>
 </table>
 
