@@ -1,0 +1,15 @@
+name = "tokyo-neon"
+description = "Rain-soaked Shinjuku signage: violet, electric blue and amber"
+
+[colors]
+void      = "#1A1B26"
+surface   = "#292E42"
+text      = "#C0CAF5"
+muted     = "#565F89"
+primary   = "#BB9AF7"
+secondary = "#7DCFFF"
+accent    = "#E0AF68"
+success   = "#9ECE6A"
+danger    = "#F7768E"
+skin      = "#FBE3D4"
+outline   = "#0F1018"

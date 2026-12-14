@@ -1,0 +1,16 @@
+name = "mecha-hud"
+description = "Cockpit HUD: unit purple, sync-ratio green and warning orange"
+
+[colors]
+void      = "#120B1E"
+surface   = "#2B1A40"
+text      = "#EDE6F5"
+muted     = "#6B5A80"
+primary   = "#9B6BE3"
+secondary = "#A6E22E"
+accent    = "#FF8C1A"
+success   = "#A6E22E"
+danger    = "#E8302A"
+skin      = "#F6DCCB"
+outline   = "#08040E"
+hair      = "#7A4BC4"

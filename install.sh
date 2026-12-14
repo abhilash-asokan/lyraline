@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# LyraLine installer: run from a fresh clone.
+#
+#   ./install.sh                  build, install, hook into your shell
+#   ./install.sh --theme tokyo-neon
+#   ./install.sh --shell bash     hook a different shell than $SHELL
+#   ./install.sh --with-font      also install Terminess Nerd Font (macOS/Homebrew)
+#   ./install.sh --no-hook        install the binary only
+#   ./install.sh --yes            don't ask before installing Rust
+#   ./install.sh --uninstall      remove the binary and the shell hook
+#
+# Env: LYRALINE_PREFIX (default ~/.local) — the binary goes in $LYRALINE_PREFIX/bin.
+
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PREFIX="${LYRALINE_PREFIX:-$HOME/.local}"
+BIN_DIR="$PREFIX/bin"
+BIN="$BIN_DIR/lyraline"
+MARK_BEGIN="# >>> lyraline >>>"
+MARK_END="# <<< lyraline <<<"
+
+shell_name="$(basename "${SHELL:-zsh}")"
+theme=""
+with_font=0
+hook=1
+assume_yes=0
+uninstall=0
+
+pink=$'\033[38;2;255;121;198m'; cyan=$'\033[38;2;139;233;253m'; mint=$'\033[38;2;80;250;123m'
+yellow=$'\033[38;2;241;250;140m'; red=$'\033[38;2;255;85;85m'; dim=$'\033[2m'; bold=$'\033[1m'; reset=$'\033[0m'
+
+say()  { printf '%s\n' "${pink}${bold}▸${reset} $*"; }
+ok()   { printf '%s\n' "  ${mint}✓${reset} $*"; }
+warn() { printf '%s\n' "  ${yellow}!${reset} $*"; }
+die()  { printf '%s\n' "${red}✗ $*${reset}" >&2; exit 1; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --theme)     theme="${2:?--theme needs a name}"; shift 2 ;;
+    --shell)     shell_name="${2:?--shell needs zsh|bash|fish}"; shift 2 ;;
+    --with-font) with_font=1; shift ;;
+    --no-hook)   hook=0; shift ;;
+    -y|--yes)    assume_yes=1; shift ;;
+    --uninstall) uninstall=1; shift ;;
+    -h|--help)   sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown option: $1 (try --help)" ;;
+  esac
+done
+
+case "$shell_name" in
+  zsh)  rc="${ZDOTDIR:-$HOME}/.zshrc";             line="eval \"\$('$BIN' init zsh)\"" ;;
+  bash) rc="$HOME/.bashrc";                        line="eval \"\$('$BIN' init bash)\"" ;;
+  fish) rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"; line="'$BIN' init fish | source" ;;
+  *) die "unsupported shell '$shell_name' (zsh, bash or fish; pick one with --shell)" ;;
+esac
+
+# Remove our marked block from a file, leaving everything else untouched.
+strip_block() {
+  local f="$1"
+  [[ -f "$f" ]] || return 0
+  grep -qF "$MARK_BEGIN" "$f" || return 0
+  local tmp; tmp="$(mktemp)"
+  # Blank lines are held back so the one we put before our block goes with it.
+  awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
+    $0 == b { skip = 1; blanks = 0; next }
+    $0 == e { skip = 0; next }
+    skip    { next }
+    /^$/    { blanks++; next }
+            { while (blanks > 0) { print ""; blanks-- } print }
+    END     { while (blanks > 0) { print ""; blanks-- } }' "$f" > "$tmp"
+  cat "$tmp" > "$f"   # keep the original file's permissions / symlink
+  rm -f "$tmp"
+}
+
+# ── uninstall ────────────────────────────────────────────────────────────────
+if [[ $uninstall -eq 1 ]]; then
+  say "Uninstalling LyraLine"
+  for f in "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" \
+           "${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"; do
+    if [[ -f "$f" ]] && grep -qF "$MARK_BEGIN" "$f"; then
+      strip_block "$f"; ok "removed hook from $f"
+    fi
+  done
+  if [[ -f "$BIN" ]]; then rm -f "$BIN"; ok "removed $BIN"; fi
+  printf '%s\n' "  ${dim}Your XP and config are kept in ~/.local/share/lyraline and ~/.config/lyraline.${reset}"
+  printf '%s\n' "  ${dim}Delete those folders too if you want a clean slate.${reset}"
+  exit 0
+fi
+
+printf '\n%s\n\n' "  ${pink}${bold}LYRA${cyan}//${pink}LINE${reset} ${dim}installer${reset}"
+
+# ── 1. Rust toolchain ───────────────────────────────────────────────────────
+say "Checking for Rust"
+for d in "$HOME/.cargo/bin" /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin; do
+  [[ -x "$d/cargo" ]] && PATH="$d:$PATH"
+done
+if command -v cargo >/dev/null 2>&1; then
+  ok "$(cargo --version)"
+else
+  warn "Rust (cargo) is not installed."
+  if [[ $assume_yes -eq 0 ]]; then
+    if [[ -t 0 ]]; then
+      read -r -p "  Install it now with rustup (https://rustup.rs, ~200 MB)? [Y/n] " ans
+      [[ -z "$ans" || "$ans" =~ ^[Yy] ]] || die "Rust is required. Install it from https://rustup.rs and re-run."
+    else
+      die "Rust is required. Re-run with --yes to install it, or install from https://rustup.rs."
+    fi
+  fi
+  command -v curl >/dev/null 2>&1 || die "curl is needed to install Rust."
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+  PATH="$HOME/.cargo/bin:$PATH"
+  command -v cargo >/dev/null 2>&1 || die "rustup finished but cargo isn't on PATH."
+  ok "$(cargo --version)"
+fi
+
+# ── 2. Build ────────────────────────────────────────────────────────────────
+say "Building (release)"
+( cd "$REPO_DIR" && cargo build --release --locked --quiet ) || die "build failed — see the errors above."
+ok "built target/release/lyraline"
+
+# ── 3. Install the binary ───────────────────────────────────────────────────
+say "Installing to $BIN_DIR"
+mkdir -p "$BIN_DIR"
+# Copy to a temp name and rename, so a running shell never sees a half-written binary.
+cp "$REPO_DIR/target/release/lyraline" "$BIN.new"
+chmod 755 "$BIN.new"
+mv -f "$BIN.new" "$BIN"
+ok "$("$BIN" --version)"
+case ":$PATH:" in
+  *":$BIN_DIR:"*) ;;
+  *) warn "$BIN_DIR isn't on your PATH. The shell hook uses the full path, so the prompt works anyway."
+     warn "To run 'lyraline' by name, add:  export PATH=\"$BIN_DIR:\$PATH\"" ;;
+esac
+
+# ── 4. Theme ────────────────────────────────────────────────────────────────
+if [[ -n "$theme" ]]; then
+  "$BIN" theme set "$theme" >/dev/null || die "unknown theme '$theme' — see: $BIN theme list"
+  ok "theme set to $theme"
+fi
+
+# ── 5. Shell hook ───────────────────────────────────────────────────────────
+if [[ $hook -eq 1 ]]; then
+  say "Hooking into $shell_name ($rc)"
+  mkdir -p "$(dirname "$rc")"
+  touch "$rc"
+  strip_block "$rc"   # re-running replaces the old block instead of duplicating it
+  {
+    printf '\n%s\n' "$MARK_BEGIN"
+    printf '%s\n' "# Added by LyraLine's install.sh. Remove with: ./install.sh --uninstall"
+    printf '%s\n' "$line"
+    printf '%s\n' "$MARK_END"
+  } >> "$rc"
+  ok "added hook (wrapped in '$MARK_BEGIN' markers)"
+
+  # macOS bash login shells read ~/.bash_profile, not ~/.bashrc.
+  if [[ "$shell_name" == bash && "$(uname)" == Darwin ]] && ! grep -qs 'bashrc' "$HOME/.bash_profile"; then
+    warn "macOS bash reads ~/.bash_profile. Make sure it sources ~/.bashrc."
+  fi
+  # Other prompt themes fight over PROMPT/PS1.
+  if grep -qsE 'powerlevel10k|starship init|oh-my-posh|ZSH_THEME="[^"]+"' "$rc"; then
+    warn "Found another prompt theme in $rc (p10k / starship / oh-my-posh / ZSH_THEME)."
+    warn "Disable it (e.g. ZSH_THEME=\"\") so LyraLine's prompt isn't overwritten."
+  fi
+fi
+
+# ── 6. Font ─────────────────────────────────────────────────────────────────
+if [[ $with_font -eq 1 ]]; then
+  say "Installing Terminess Nerd Font"
+  if [[ "$(uname)" == Darwin ]] && command -v brew >/dev/null 2>&1; then
+    brew install --cask font-terminess-ttf-nerd-font && ok "installed — select it in your terminal's settings"
+  else
+    warn "Automatic font install needs macOS + Homebrew. Grab it from https://www.nerdfonts.com/font-downloads"
+  fi
+elif ! ls "$HOME/Library/Fonts" /Library/Fonts "$HOME/.local/share/fonts" /usr/share/fonts 2>/dev/null | grep -qiE 'nerd|NF[-. ]'; then
+  warn "No Nerd Font found. Icons need one: re-run with --with-font, or set icons = \"plain\" in ~/.config/lyraline/config.toml"
+fi
+
+# ── done ────────────────────────────────────────────────────────────────────
+printf '\n%s\n' "  ${mint}${bold}Done!${reset} Open a new terminal tab, or run:  ${cyan}exec $shell_name${reset}"
+printf '%s\n'   "  ${dim}Try: lyraline mascot · lyraline theme list · lyraline setup-terminal ghostty${reset}"
+if [[ "${TERM_PROGRAM:-}" == "WarpTerminal" ]]; then
+  printf '%s\n' "  ${yellow}Warp:${reset} enable Settings → Appearance → Prompt → ${bold}Shell prompt (PS1)${reset}"
+fi
+echo

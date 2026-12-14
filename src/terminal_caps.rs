@@ -1,0 +1,84 @@
+use std::env;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Graphics {
+    /// Kitty graphics protocol: Kitty, Ghostty, WezTerm
+    Kitty,
+    /// OSC 1337 inline images: iTerm2
+    Iterm,
+    /// Unicode ▀▄ half blocks in truecolor: works everywhere else
+    HalfBlock,
+}
+
+fn var(k: &str) -> String {
+    env::var(k).unwrap_or_default()
+}
+
+pub fn graphics() -> Graphics {
+    match var("LYRALINE_GRAPHICS").as_str() {
+        "kitty" => return Graphics::Kitty,
+        "iterm" | "iterm2" => return Graphics::Iterm,
+        "halfblock" | "unicode" => return Graphics::HalfBlock,
+        _ => {}
+    }
+    let term = var("TERM");
+    // Multiplexers swallow or mangle image escapes; play it safe.
+    if env::var_os("TMUX").is_some() || term.starts_with("screen") || term.starts_with("tmux") {
+        return Graphics::HalfBlock;
+    }
+    let tp = var("TERM_PROGRAM");
+    if env::var_os("KITTY_WINDOW_ID").is_some()
+        || term == "xterm-kitty"
+        || term == "xterm-ghostty"
+        || tp == "ghostty"
+        || tp == "WezTerm"
+    {
+        return Graphics::Kitty;
+    }
+    if tp == "iTerm.app" || var("LC_TERMINAL") == "iTerm2" {
+        return Graphics::Iterm;
+    }
+    Graphics::HalfBlock
+}
+
+pub fn name() -> String {
+    let tp = var("TERM_PROGRAM");
+    let name = match tp.as_str() {
+        "ghostty" => "Ghostty",
+        "WezTerm" => "WezTerm",
+        "iTerm.app" => "iTerm2",
+        "Apple_Terminal" => "Terminal.app",
+        "vscode" => "VS Code",
+        "WarpTerminal" => "Warp",
+        "" if env::var_os("KITTY_WINDOW_ID").is_some() => "Kitty",
+        "" => "terminal",
+        other => other,
+    };
+    if env::var_os("TMUX").is_some() {
+        format!("{name} + tmux")
+    } else {
+        name.to_string()
+    }
+}
+
+pub fn width() -> usize {
+    #[cfg(unix)]
+    unsafe {
+        for fd in [1, 2, 0] {
+            let mut ws: libc::winsize = std::mem::zeroed();
+            if libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) == 0 && ws.ws_col > 0 {
+                return ws.ws_col as usize;
+            }
+        }
+    }
+    var("COLUMNS").parse().unwrap_or(80)
+}
+
+pub fn stdout_is_tty() -> bool {
+    #[cfg(unix)]
+    unsafe {
+        libc::isatty(1) == 1
+    }
+    #[cfg(not(unix))]
+    true
+}

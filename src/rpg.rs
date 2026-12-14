@@ -1,0 +1,426 @@
+use crate::config::data_dir;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+const RECENT: usize = 5;
+const KEEP_DAYS: usize = 60;
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct Day {
+    pub cmds: u32,
+    pub xp: u32,
+    pub commits: u32,
+    pub fails: u32,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct State {
+    pub xp: u64,
+    pub commands: u64,
+    pub successes: u64,
+    pub failures: u64,
+    pub combo: u32,
+    pub best_combo: u32,
+    pub commits: u64,
+    pub pushes: u64,
+    pub tests: u64,
+    pub builds: u64,
+    pub last_status: i32,
+    pub last_at: i64,
+    pub last_kind: Kind,
+    /// Last few outcomes, newest last: drives the HP hearts.
+    pub recent: Vec<bool>,
+    pub daily: BTreeMap<String, Day>,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Other,
+    Commit,
+    Push,
+    Test,
+    Build,
+}
+
+impl Kind {
+    fn base_xp(self) -> u32 {
+        match self {
+            Kind::Other => 1,
+            Kind::Commit => 15,
+            Kind::Push => 10,
+            Kind::Test => 10,
+            Kind::Build => 8,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Other => "",
+            Kind::Commit => "COMMIT",
+            Kind::Push => "PUSH",
+            Kind::Test => "TESTS",
+            Kind::Build => "BUILD",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Outcome {
+    pub xp: u32,
+    pub level_up: Option<u32>,
+    pub combo: u32,
+    /// Size of the streak that just ended, if it was worth mourning.
+    pub combo_broken: Option<u32>,
+    pub kind: Kind,
+    pub failed: bool,
+    pub neutral: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mood {
+    Idle,
+    Happy,
+    Hyped,
+    Shocked,
+    Sleepy,
+}
+
+impl Mood {
+    pub const ALL: [Mood; 5] = [Mood::Idle, Mood::Happy, Mood::Hyped, Mood::Shocked, Mood::Sleepy];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mood::Idle => "idle",
+            Mood::Happy => "happy",
+            Mood::Hyped => "hyped",
+            Mood::Shocked => "shocked",
+            Mood::Sleepy => "sleepy",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Mood> {
+        Mood::ALL.into_iter().find(|m| m.name() == s)
+    }
+
+    pub fn kaomoji(self) -> &'static str {
+        match self {
+            Mood::Idle => "(・ω・)",
+            Mood::Happy => "(◕‿◕)",
+            Mood::Hyped => "(★ω★)",
+            Mood::Shocked => "(⊙_⊙;)",
+            Mood::Sleepy => "(－ω－)zZ",
+        }
+    }
+
+    pub fn quips(self) -> &'static [&'static str] {
+        match self {
+            Mood::Idle => &[
+                "Standing by. What are we building?",
+                "Terminal warmed up. Your move.",
+                "Ready when you are, senpai.",
+            ],
+            Mood::Happy => &[
+                "Clean run! Keep it going~",
+                "That's the stuff. Ship it!",
+                "Green across the board ✦",
+            ],
+            Mood::Hyped => &[
+                "UNSTOPPABLE! Don't break the chain!",
+                "Combo meter is overflowing!!",
+                "You're on fire — literally glowing.",
+            ],
+            Mood::Shocked => &[
+                "Critical hit! Check that stack trace.",
+                "Eep — non-zero exit. We got this.",
+                "Ouch. Read the error, then retry.",
+            ],
+            Mood::Sleepy => &[
+                "It's late… commit and sleep?",
+                "zzz… one more bug, then bed.",
+                "Night owl mode engaged.",
+            ],
+        }
+    }
+
+    pub fn quip(self, seed: u64) -> &'static str {
+        let q = self.quips();
+        q[(seed % q.len() as u64) as usize]
+    }
+}
+
+/// Exit codes that mean "the user stopped it" rather than "it failed".
+pub fn is_neutral(status: i32) -> bool {
+    matches!(status, 130 | 146 | 148)
+}
+
+/// Total XP required to reach `level` (level 1 starts at 0).
+pub fn total_for(level: u32) -> u64 {
+    let l = level as u64;
+    25 * l * l.saturating_sub(1)
+}
+
+pub fn level_for(xp: u64) -> u32 {
+    let mut l = 1;
+    while total_for(l + 1) <= xp {
+        l += 1;
+    }
+    l
+}
+
+pub fn classify(cmd: &str) -> Kind {
+    let mut toks: Vec<&str> = cmd.split_whitespace().collect();
+    // Skip env assignments and wrappers: `FOO=1 sudo time cargo test`
+    while let Some(t) = toks.first() {
+        if t.contains('=') || matches!(*t, "sudo" | "time" | "command" | "nice" | "env") {
+            toks.remove(0);
+        } else {
+            break;
+        }
+    }
+    let Some(&first) = toks.first() else { return Kind::Other };
+    let rest = &toks[1..];
+    let has = |w: &str| rest.iter().any(|t| *t == w);
+    let first = first.rsplit('/').next().unwrap_or(first);
+
+    match first {
+        "git" => match rest.first().copied() {
+            Some("commit") => Kind::Commit,
+            Some("push") => Kind::Push,
+            _ => Kind::Other,
+        },
+        "pytest" | "jest" | "vitest" | "rspec" | "phpunit" => Kind::Test,
+        "cargo" | "go" | "swift" | "npm" | "pnpm" | "yarn" | "bun" | "deno" | "dotnet" | "mix" | "make"
+        | "gradle" | "./gradlew" | "mvn" | "xcodebuild" => {
+            if has("test") || has("t") && first == "cargo" {
+                Kind::Test
+            } else if has("build") || has("b") && first == "cargo" || first == "make" || first == "xcodebuild"
+                || has("package") && first == "mvn"
+            {
+                Kind::Build
+            } else {
+                Kind::Other
+            }
+        }
+        "sf" | "sfdx" => {
+            if has("test") {
+                Kind::Test
+            } else if has("deploy") {
+                Kind::Build
+            } else {
+                Kind::Other
+            }
+        }
+        "docker" if has("build") => Kind::Build,
+        _ => Kind::Other,
+    }
+}
+
+pub fn mood(state: &State, hour: u32, now: i64) -> Mood {
+    let recent_fail = state.last_status != 0 && !is_neutral(state.last_status) && now - state.last_at < 15 * 60;
+    if recent_fail {
+        Mood::Shocked
+    } else if hour < 5 {
+        Mood::Sleepy
+    } else if state.combo >= 10 {
+        Mood::Hyped
+    } else if state.combo >= 3 || (state.last_status == 0 && state.last_kind != Kind::Other) {
+        Mood::Happy
+    } else {
+        Mood::Idle
+    }
+}
+
+pub fn combo_label(combo: u32) -> Option<&'static str> {
+    match combo {
+        0..=2 => None,
+        3..=4 => Some("COMBO!"),
+        5..=9 => Some("NICE COMBO!"),
+        10..=24 => Some("UNSTOPPABLE!"),
+        25..=49 => Some("GODLIKE!"),
+        _ => Some("LEGENDARY!!"),
+    }
+}
+
+impl State {
+    pub fn path() -> PathBuf {
+        data_dir().join("state.json")
+    }
+
+    pub fn load() -> State {
+        std::fs::read(Self::path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let path = Self::path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Write-then-rename so two shells finishing at once can't corrupt the file.
+        let tmp = path.with_extension(format!("json.{}", std::process::id()));
+        if let Ok(bytes) = serde_json::to_vec(self) {
+            if std::fs::write(&tmp, bytes).is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
+        }
+    }
+
+    pub fn level(&self) -> u32 {
+        level_for(self.xp)
+    }
+
+    /// (xp into this level, xp needed for this level, fraction)
+    pub fn progress(&self) -> (u64, u64, f32) {
+        let l = self.level();
+        let lo = total_for(l);
+        let hi = total_for(l + 1);
+        let into = self.xp - lo;
+        let need = hi - lo;
+        (into, need, into as f32 / need as f32)
+    }
+
+    pub fn hearts(&self) -> (usize, usize) {
+        let ok = self.recent.iter().filter(|b| **b).count();
+        let filled = if self.recent.is_empty() { RECENT } else { ok + (RECENT - self.recent.len()) };
+        (filled, RECENT)
+    }
+
+    pub fn record(&mut self, status: i32, cmd: &str, now: i64, today: &str) -> Outcome {
+        let kind = classify(cmd);
+        if is_neutral(status) {
+            return Outcome { combo: self.combo, kind, neutral: true, ..Default::default() };
+        }
+        let before = self.level();
+        let mut out = Outcome { kind, ..Default::default() };
+        self.commands += 1;
+        self.last_status = status;
+        self.last_at = now;
+        self.last_kind = kind;
+        let day = self.daily.entry(today.to_string()).or_default();
+        day.cmds += 1;
+
+        if status == 0 {
+            self.successes += 1;
+            self.combo += 1;
+            self.best_combo = self.best_combo.max(self.combo);
+            let bonus = (self.combo / 5).min(5);
+            out.xp = kind.base_xp() + bonus;
+            match kind {
+                Kind::Commit => {
+                    self.commits += 1;
+                    day.commits += 1;
+                }
+                Kind::Push => self.pushes += 1,
+                Kind::Test => self.tests += 1,
+                Kind::Build => self.builds += 1,
+                Kind::Other => {}
+            }
+        } else {
+            self.failures += 1;
+            day.fails += 1;
+            out.failed = true;
+            if self.combo >= 3 {
+                out.combo_broken = Some(self.combo);
+            }
+            self.combo = 0;
+        }
+        day.xp += out.xp;
+        self.xp += out.xp as u64;
+        out.combo = self.combo;
+
+        self.recent.push(status == 0);
+        if self.recent.len() > RECENT {
+            self.recent.remove(0);
+        }
+        while self.daily.len() > KEEP_DAYS {
+            let first = self.daily.keys().next().cloned().unwrap();
+            self.daily.remove(&first);
+        }
+        let after = self.level();
+        if after > before {
+            out.level_up = Some(after);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn level_curve() {
+        assert_eq!(level_for(0), 1);
+        assert_eq!(level_for(49), 1);
+        assert_eq!(level_for(50), 2);
+        assert_eq!(level_for(150), 3);
+        assert_eq!(total_for(10), 2250);
+    }
+
+    #[test]
+    fn classifies_commands() {
+        assert_eq!(classify("git commit -m 'x'"), Kind::Commit);
+        assert_eq!(classify("git push origin main"), Kind::Push);
+        assert_eq!(classify("cargo test --release"), Kind::Test);
+        assert_eq!(classify("RUST_LOG=1 cargo build"), Kind::Build);
+        assert_eq!(classify("npm run build"), Kind::Build);
+        assert_eq!(classify("npm test"), Kind::Test);
+        assert_eq!(classify("sf project deploy start -o dev"), Kind::Build);
+        assert_eq!(classify("sf apex run test"), Kind::Test);
+        assert_eq!(classify("sudo make"), Kind::Build);
+        assert_eq!(classify("ls -la"), Kind::Other);
+        assert_eq!(classify(""), Kind::Other);
+    }
+
+    #[test]
+    fn combo_builds_and_breaks() {
+        let mut s = State::default();
+        for _ in 0..4 {
+            s.record(0, "ls", 100, "2026-12-14");
+        }
+        assert_eq!(s.combo, 4);
+        let o = s.record(1, "cargo test", 100, "2026-12-14");
+        assert!(o.failed);
+        assert_eq!(o.combo_broken, Some(4));
+        assert_eq!(s.combo, 0);
+        assert_eq!(s.daily["2026-12-14"].fails, 1);
+    }
+
+    #[test]
+    fn ctrl_c_is_neutral() {
+        let mut s = State::default();
+        s.record(0, "ls", 100, "d");
+        let o = s.record(130, "sleep 100", 100, "d");
+        assert!(o.neutral);
+        assert_eq!(s.combo, 1);
+        assert_eq!(s.commands, 1);
+    }
+
+    #[test]
+    fn commit_levels_up() {
+        let mut s = State { xp: 40, ..Default::default() };
+        let o = s.record(0, "git commit -m hi", 100, "d");
+        assert_eq!(o.xp, 15);
+        assert_eq!(o.level_up, Some(2));
+    }
+
+    #[test]
+    fn moods() {
+        let mut s = State::default();
+        assert_eq!(mood(&s, 12, 0), Mood::Idle);
+        s.combo = 12;
+        assert_eq!(mood(&s, 12, 0), Mood::Hyped);
+        assert_eq!(mood(&s, 2, 0), Mood::Sleepy);
+        s.last_status = 1;
+        s.last_at = 0;
+        assert_eq!(mood(&s, 2, 60), Mood::Shocked);
+        assert_eq!(mood(&s, 12, 60 * 60), Mood::Hyped);
+    }
+}

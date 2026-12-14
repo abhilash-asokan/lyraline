@@ -1,0 +1,15 @@
+name = "sakura-cyber"
+description = "Neon sakura pink and cyber cyan on a deep void indigo"
+
+[colors]
+void      = "#13111C"
+surface   = "#2A2440"
+text      = "#F8F8F2"
+muted     = "#6C6783"
+primary   = "#FF79C6"
+secondary = "#8BE9FD"
+accent    = "#F1FA8C"
+success   = "#50FA7B"
+danger    = "#FF5555"
+skin      = "#FFE3D3"
+outline   = "#0B0A10"
