@@ -1,5 +1,6 @@
 name = "tokyo-neon"
 description = "Rain-soaked Shinjuku signage: violet, electric blue and amber"
+scene = "city"
 
 [colors]
 void      = "#1A1B26"

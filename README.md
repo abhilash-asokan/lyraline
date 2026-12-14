@@ -223,7 +223,7 @@ A failure breaks the combo. Ctrl-C doesn't: stopping something yourself isn't a 
 
 ## 🎨 Themes
 
-Five built-in palettes. **Miami Vice** is the default. Lyra, the wordmark and the wallpaper all re-skin with each one.
+Eight built-in themes. **Miami Vice** is the default. Lyra, the wordmark and the prompt re-skin with each one, and each theme has its own wallpaper scene (below).
 
 <p align="center"><img src="assets/readme/theme-miami-vice.png" width="560" alt="miami-vice theme"><br><b>miami-vice</b> · flamingo pink, aqua and sunset gold on a neon night</p>
 
@@ -235,6 +235,35 @@ Five built-in palettes. **Miami Vice** is the default. Lyra, the wordmark and th
 <tr>
 <td><img src="assets/readme/theme-mecha-hud.png" alt="mecha-hud theme"><p align="center"><b>mecha-hud</b> · cockpit purple, sync green and warning orange</p></td>
 <td><img src="assets/readme/theme-gameboy-pocket.png" alt="gameboy-pocket theme"><p align="center"><b>gameboy-pocket</b> · four shades of 1989 handheld green</p></td>
+</tr>
+<tr>
+<td><img src="assets/readme/theme-shinobi-dusk.png" alt="shinobi-dusk theme"><p align="center"><b>shinobi-dusk</b> · blazing orange and twilight navy over a hidden village</p></td>
+<td><img src="assets/readme/theme-spirit-forest.png" alt="spirit-forest theme"><p align="center"><b>spirit-forest</b> · moss green, firefly gold and fog</p></td>
+</tr>
+<tr>
+<td><img src="assets/readme/theme-magical-starlight.png" alt="magical-starlight theme"><p align="center"><b>magical-starlight</b> · magical-girl lilac, starlight pink and candy gold</p></td>
+<td></td>
+</tr>
+</table>
+
+**Wallpapers.** `lyraline setup-terminal` sets one as your terminal background (Warp, Ghostty, Kitty, WezTerm, iTerm2), and switching theme swaps it.
+
+<table>
+<tr>
+<td><img src="assets/readme/wallpaper-miami-vice.png" alt="miami-vice wallpaper: synthwave sunset"><p align="center"><b>miami-vice</b> · synthwave sunset</p></td>
+<td><img src="assets/readme/wallpaper-tokyo-neon.png" alt="tokyo-neon wallpaper: rainy neon city"><p align="center"><b>tokyo-neon</b> · neon city in the rain</p></td>
+</tr>
+<tr>
+<td><img src="assets/readme/wallpaper-sakura-cyber.png" alt="sakura-cyber wallpaper: cherry tree under a full moon"><p align="center"><b>sakura-cyber</b> · cherry blossoms by moonlight</p></td>
+<td><img src="assets/readme/wallpaper-mecha-hud.png" alt="mecha-hud wallpaper: cockpit targeting HUD"><p align="center"><b>mecha-hud</b> · cockpit radar</p></td>
+</tr>
+<tr>
+<td><img src="assets/readme/wallpaper-gameboy-pocket.png" alt="gameboy-pocket wallpaper: four-shade pixel landscape"><p align="center"><b>gameboy-pocket</b> · four-shade pixel hills</p></td>
+<td><img src="assets/readme/wallpaper-shinobi-dusk.png" alt="shinobi-dusk wallpaper: village roofs and pagoda under a huge moon"><p align="center"><b>shinobi-dusk</b> · village rooftops at moonrise</p></td>
+</tr>
+<tr>
+<td><img src="assets/readme/wallpaper-spirit-forest.png" alt="spirit-forest wallpaper: misty pine forest with fireflies"><p align="center"><b>spirit-forest</b> · misty pines and fireflies</p></td>
+<td><img src="assets/readme/wallpaper-magical-starlight.png" alt="magical-starlight wallpaper: crescent moon, sparkles and pink clouds"><p align="center"><b>magical-starlight</b> · sparkles over pink clouds</p></td>
 </tr>
 </table>
 

@@ -1,5 +1,6 @@
 name = "sakura-cyber"
 description = "Neon sakura pink and cyber cyan on a deep void indigo"
+scene = "sakura"
 
 [colors]
 void      = "#13111C"

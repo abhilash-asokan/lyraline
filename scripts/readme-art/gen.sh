@@ -78,11 +78,12 @@ node "$HERE/render.mjs" "$ART/session.png" "a typical tuesday" "$WORK/session.an
 
 # ── themes ─────────────────────────────────────────────────────────────────
 write_state 3750 7 40 2847
-for t in miami-vice sakura-cyber tokyo-neon mecha-hud gameboy-pocket; do
+for t in miami-vice sakura-cyber tokyo-neon mecha-hud gameboy-pocket shinobi-dusk spirit-forest magical-starlight; do
   bg=$(grep '^void' "$ROOT/themes/$t.toml" | grep -o '#[0-9A-Fa-f]*')
   (cd "$DEMO" && COLUMNS=74 "$B" theme show "$t") > "$WORK/$t.ansi"
   node "$HERE/render.mjs" "$ART/theme-$t.png" "$t" "$WORK/$t.ansi" 74 "$bg"
   LYRALINE_THEME=$t "$B" mascot --export "$ART/mascot/$t" >/dev/null
+  LYRALINE_THEME=$t "$B" background --out "$ART/wallpaper-$t.png" --size 960x600 >/dev/null
 done
 
 # ── wallpaper written by setup-terminal ────────────────────────────────────

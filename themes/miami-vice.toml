@@ -1,5 +1,6 @@
 name = "miami-vice"
 description = "Neon sunset over Ocean Drive: flamingo pink, aqua and sunset gold"
+scene = "synthwave"
 
 [colors]
 void      = "#0E0A1F"

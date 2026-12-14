@@ -1,5 +1,6 @@
 name = "gameboy-pocket"
 description = "Four shades of handheld green, straight off a 1989 LCD"
+scene = "pixel"
 
 [colors]
 void      = "#0F380F"

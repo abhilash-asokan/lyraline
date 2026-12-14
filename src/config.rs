@@ -4,12 +4,21 @@ use std::path::PathBuf;
 
 pub const DEFAULT_THEME: &str = "miami-vice";
 
+/// Names of the built-in themes, in menu order.
+#[cfg(test)]
+pub fn builtin_names() -> impl Iterator<Item = &'static str> {
+    BUILTIN.iter().map(|(n, _)| *n)
+}
+
 const BUILTIN: &[(&str, &str)] = &[
     ("miami-vice", include_str!("../themes/miami-vice.toml")),
     ("sakura-cyber", include_str!("../themes/sakura-cyber.toml")),
     ("tokyo-neon", include_str!("../themes/tokyo-neon.toml")),
     ("mecha-hud", include_str!("../themes/mecha-hud.toml")),
     ("gameboy-pocket", include_str!("../themes/gameboy-pocket.toml")),
+    ("shinobi-dusk", include_str!("../themes/shinobi-dusk.toml")),
+    ("spirit-forest", include_str!("../themes/spirit-forest.toml")),
+    ("magical-starlight", include_str!("../themes/magical-starlight.toml")),
 ];
 
 #[derive(Deserialize, Clone, Debug)]
@@ -42,6 +51,9 @@ pub struct Theme {
     #[serde(default)]
     pub description: String,
     pub colors: Palette,
+    /// Wallpaper scene (see background::SCENES); synthwave when unset.
+    #[serde(default)]
+    pub scene: Option<String>,
 }
 
 impl Theme {

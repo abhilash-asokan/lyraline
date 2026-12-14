@@ -1,5 +1,6 @@
 name = "mecha-hud"
 description = "Cockpit HUD: unit purple, sync-ratio green and warning orange"
+scene = "hud"
 
 [colors]
 void      = "#120B1E"
