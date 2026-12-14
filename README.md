@@ -200,6 +200,7 @@ A failure breaks the combo. Ctrl-C doesn't: stopping something yourself isn't a 
 - **35 achievements** in bronze ●, silver ◆ and gold ★ unlock as you work, six of them secret until you stumble on them: *Hello, World* (first commit), *Bug Slayer* (turn failing tests green), *Night Owl* (push between midnight and 4 am), *Living Dangerously* (force-push), *Marathon* (a 10-minute command), *Godlike* (25x combo), *On a Roll* (a 7-day streak, then 30 and 100), *Commit Legend* (1,000 commits), stack ones like *Cloud Deploy* (a Salesforce deploy), *Apple Orchard* (an Xcode build) and *Polyglot* (three stacks), level milestones and more. `/achievements` lists them, locked ones included.
 - **A daily quest**: one goal a day (*commit 3 times*, *reach a 25x combo*, …) for bonus XP. `/quest` shows your progress, and today's quest is on the splash.
 - **Profile card**: `lyraline card` draws an SVG of Lyra and your stats for your GitHub profile README. `lyraline card --publish` commits it to your profile repo (`you/you`) with the GitHub CLI, and `[card] auto = true` refreshes it once a day.
+- **Show it off**: `lyraline share` saves a 1200×630 image of Lyra (in today's outfit), the neon wordmark and your numbers on the theme's synthwave sunset.
 - **Weekly recap**: `/recap` sums up your last 7 days, and `lyraline recap --png recap.png` turns it into a shareable card. It shows on the splash on Mondays.
 - **Sidekicks**: Lyra brings a companion: **Byte** the sarcastic cyber-cat, **Pixel** or **Kit**. Pick one with `/companion pixel`, or `/companion none`.
 - **Moods on demand**: `/mood hyped` forces a mood for an hour, `/mood auto` hands control back.
@@ -352,6 +353,7 @@ min_duration_s = 10
 | `/reload` | Reload LyraLine in this shell after an update |
 | `lyraline recap [--png FILE]` | Your week, in the terminal or as a card |
 | `lyraline card [--out FILE] [--publish [--repo owner/name]]` | SVG stats card for your GitHub profile |
+| `lyraline share [--out FILE]` | A 1200×630 image of Lyra and your stats on the theme's sunset, made for posting |
 | `lyraline animate [levelup\|achievement\|quest\|star\|walk\|wave\|eq\|all]` | Play the animations |
 | `lyraline theme new <name> --primary C --secondary C [--accent C]` | Generate a theme from your colours |
 | `lyraline splash [--mood hyped]` | Show the startup screen |

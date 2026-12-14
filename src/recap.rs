@@ -188,12 +188,24 @@ fn glyph(c: char) -> [u8; 5] {
     }
 }
 
-struct Canvas {
-    img: image::RgbaImage,
+pub(crate) struct Canvas {
+    pub(crate) img: image::RgbaImage,
 }
 
 impl Canvas {
-    fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb) {
+    /// Blend `c` over the area at `alpha` (0..1): panels that let the art show through.
+    pub(crate) fn shade(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb, alpha: f32) {
+        let (iw, ih) = self.img.dimensions();
+        for yy in y..(y + h).min(ih) {
+            for xx in x..(x + w).min(iw) {
+                let p = self.img.get_pixel(xx, yy).0;
+                let m = Rgb(p[0], p[1], p[2]).mix(c, alpha);
+                self.img.put_pixel(xx, yy, image::Rgba([m.0, m.1, m.2, 255]));
+            }
+        }
+    }
+
+    pub(crate) fn rect(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb) {
         let (iw, ih) = self.img.dimensions();
         for yy in y..(y + h).min(ih) {
             for xx in x..(x + w).min(iw) {
@@ -203,7 +215,7 @@ impl Canvas {
     }
 
     /// Returns the x after the text.
-    fn text(&mut self, x: u32, y: u32, s: &str, scale: u32, c: Rgb) -> u32 {
+    pub(crate) fn text(&mut self, x: u32, y: u32, s: &str, scale: u32, c: Rgb) -> u32 {
         let mut cx = x;
         for ch in s.chars() {
             let g = glyph(ch);

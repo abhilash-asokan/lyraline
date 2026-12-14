@@ -14,6 +14,7 @@ mod picker;
 mod prompt;
 mod recap;
 mod rpg;
+mod share;
 mod segments;
 mod shell;
 mod splash;
@@ -111,6 +112,12 @@ enum Cmd {
     Commands,
     /// Check the install (shell hook, font, terminal, speed) and say how to fix problems (also `/doctor`)
     Doctor,
+    /// A 1200×630 image of Lyra and your stats, made for posting
+    Share {
+        /// Where to write it (default: ./lyraline-share.png)
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// An SVG card of your stats for your GitHub profile README
     Card {
         /// Where to write it (default: ./lyraline-card.svg)
@@ -531,6 +538,18 @@ fn main() {
         Cmd::Config { path } => commands::config(!path),
         Cmd::Commands => commands::list_commands(&Config::load()),
         Cmd::Doctor => std::process::exit(doctor::run(&Config::load())),
+        Cmd::Share { out } => {
+            let cfg = Config::load();
+            let state = State::load();
+            let today = time::local(now).date_key();
+            let png = share::png(&cfg, &cfg.theme(), &state, current_mood(&state, now), now, &today);
+            let path = out.unwrap_or_else(|| PathBuf::from("lyraline-share.png"));
+            if let Err(e) = std::fs::write(&path, png) {
+                eprintln!("lyraline: couldn't write {}: {e}", path.display());
+                std::process::exit(1);
+            }
+            println!("wrote {}", path.display());
+        }
         Cmd::Card { out, publish, repo, quiet } => {
             let cfg = Config::load();
             let today = time::local(now).date_key();
