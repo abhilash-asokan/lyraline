@@ -118,6 +118,14 @@ mod tests {
     }
 
     #[test]
+    fn bash_hook_is_disarmed_until_the_first_prompt() {
+        // Otherwise the rest of ~/.bashrc counts as the first command.
+        let init = Shell::Bash.init_script();
+        let armed_off = init.find("_lyra_pc=1\ntrap").expect("disarm before the trap");
+        assert!(armed_off < init.find("trap '_lyra_preexec' DEBUG").unwrap());
+    }
+
+    #[test]
     fn slash_commands_in_every_shell() {
         for sh in [Shell::Zsh, Shell::Bash, Shell::Fish, Shell::Powershell] {
             let init = sh.init_script();

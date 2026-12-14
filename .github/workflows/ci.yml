@@ -34,6 +34,16 @@ jobs:
           "$HOME/.local/bin/lyraline" prompt --shell plain
           ./install.sh --uninstall
           ! grep -q 'lyraline init' "$HOME/.bashrc"
+      - name: fish hook loads and renders
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y fish >/dev/null
+          cargo build --locked
+          LYRALINE_SPLASH_SHOWN=1 fish -c '
+            ./target/debug/lyraline init fish | source
+            functions -q fish_prompt; or exit 1
+            fish_prompt | grep -q LV; or exit 1
+            abbr --query /theme; or exit 1
 
   windows:
     runs-on: windows-latest

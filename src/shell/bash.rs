@@ -33,6 +33,8 @@ _lyra_precmd() {{
   unset _lyra_start _lyra_cmd _lyra_ran _lyra_pc
 }}
 
+# Disarmed until the first prompt, so the rest of ~/.bashrc doesn't count as a command.
+_lyra_pc=1
 trap '_lyra_preexec' DEBUG
 [[ $PROMPT_COMMAND == *_lyra_precmd* ]] || PROMPT_COMMAND="_lyra_status=\$?; _lyra_pc=1; ${{PROMPT_COMMAND:+$PROMPT_COMMAND; }}_lyra_precmd"
 
