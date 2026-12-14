@@ -33,7 +33,7 @@ fn fail(label: &'static str, msg: impl Into<String>, fix: impl Into<String>) -> 
     Check { level: Level::Fail, label, msg: msg.into(), fix: Some(fix.into()) }
 }
 
-fn tilde(p: &Path) -> String {
+pub(crate) fn tilde(p: &Path) -> String {
     let home = home_dir();
     match p.strip_prefix(&home) {
         Ok(rest) => format!("~/{}", rest.display()),
@@ -55,7 +55,7 @@ fn has_hook(src: &str) -> bool {
 }
 
 /// Other prompt themes that would overwrite PROMPT / PS1.
-fn conflicts(src: &str) -> Vec<&'static str> {
+pub(crate) fn conflicts(src: &str) -> Vec<&'static str> {
     let mut found = Vec::new();
     for l in live_lines(src) {
         let hit = if l.contains("powerlevel10k") || l.contains("p10k.zsh") {
@@ -78,7 +78,16 @@ fn conflicts(src: &str) -> Vec<&'static str> {
     found
 }
 
-fn rc_for(shell: &str) -> Option<(PathBuf, String)> {
+/// The user's shell by name: $SHELL, or PowerShell on Windows (no $SHELL;
+/// PowerShell is what sets PSModulePath).
+pub(crate) fn login_shell() -> Option<String> {
+    std::env::var("SHELL")
+        .ok()
+        .and_then(|s| Path::new(&s).file_name().map(|f| f.to_string_lossy().to_string()))
+        .or_else(|| std::env::var_os("PSModulePath").map(|_| "pwsh".to_string()))
+}
+
+pub(crate) fn rc_for(shell: &str) -> Option<(PathBuf, String)> {
     let home = home_dir();
     let cfg_home = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
     let zdot = std::env::var_os("ZDOTDIR").map(PathBuf::from).unwrap_or_else(|| home.clone());
@@ -209,11 +218,7 @@ fn checks() -> Vec<Check> {
     }
 
     // Shell hook and conflicting prompt themes
-    // Windows has no $SHELL; PowerShell is the one setting PSModulePath.
-    let shell = std::env::var("SHELL")
-        .ok()
-        .and_then(|s| Path::new(&s).file_name().map(|f| f.to_string_lossy().to_string()))
-        .or_else(|| std::env::var_os("PSModulePath").map(|_| "pwsh".to_string()));
+    let shell = login_shell();
     match shell.as_deref().and_then(|s| rc_for(s).map(|r| (s, r))) {
         None => out.push(warn(
             "shell",

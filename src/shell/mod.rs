@@ -151,7 +151,7 @@ mod tests {
 
 /// Homebrew runs us from a versioned Cellar path that `brew upgrade` deletes;
 /// point the hook at the stable `<prefix>/bin/lyraline` link instead.
-fn stable_exe(path: &str) -> String {
+pub(crate) fn stable_exe(path: &str) -> String {
     if let Some(i) = path.find("/Cellar/lyraline/") {
         let link = format!("{}/bin/lyraline", &path[..i]);
         if std::path::Path::new(&link).exists() {

@@ -14,6 +14,7 @@ mod picker;
 mod prompt;
 mod recap;
 mod rpg;
+mod setup;
 mod share;
 mod segments;
 mod shell;
@@ -117,6 +118,15 @@ enum Cmd {
     Commands,
     /// Check the install (shell hook, font, terminal, speed) and say how to fix problems (also `/doctor`)
     Doctor,
+    /// Add the shell hook to your shell's config (after brew install), or remove it with --undo
+    Setup {
+        /// zsh, bash, fish or powershell (default: your login shell)
+        #[arg(long)]
+        shell: Option<String>,
+        /// Remove the hook instead
+        #[arg(long)]
+        undo: bool,
+    },
     /// Bring your own mascot: sprite packs of PNGs, one per mood
     Sprite {
         #[command(subcommand)]
@@ -560,6 +570,7 @@ fn main() {
         Cmd::Config { path } => commands::config(!path),
         Cmd::Commands => commands::list_commands(&Config::load()),
         Cmd::Doctor => std::process::exit(doctor::run(&Config::load())),
+        Cmd::Setup { shell, undo } => std::process::exit(setup::run(shell, undo)),
         Cmd::Sprite { action } => commands::sprite(&Config::load(), action.map(|a| match a {
             SpriteCmd::List => commands::SpriteAction::List,
             SpriteCmd::Init { name } => commands::SpriteAction::Init(name),

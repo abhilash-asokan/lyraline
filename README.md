@@ -364,6 +364,7 @@ min_duration_s = 10
 | `/lyra fix` | Why the last command failed, plus one command to fix it: zsh puts it on your prompt line, bash one ↑ away. It never runs by itself. Pipe the error in for a better answer: `npm test 2>&1 \| /lyra fix` |
 | `/lyra today` | An end-of-day recap in Lyra's voice (sends today's counts, no commands) |
 | `/config` | Open the config in `$EDITOR` |
+| `lyraline setup [--shell zsh\|bash\|fish\|powershell] [--undo]` | Add the shell hook (after `brew install`), or remove it |
 | `/doctor` or `lyraline doctor` | Check the hook, font, terminal, speed and config, and say how to fix what's off |
 | `/reload` | Reload LyraLine in this shell after an update |
 | `lyraline recap [--png FILE]` | Your week, in the terminal or as a card |
