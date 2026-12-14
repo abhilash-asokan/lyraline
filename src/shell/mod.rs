@@ -24,8 +24,14 @@ pub const SLASH: &[(&str, &str, &str)] = &[
 pub fn slash_zsh(exe: &str) -> String {
     let mut s = String::from("# Slash commands (/help lists them).\n");
     for (name, args, _) in SLASH {
-        s += &format!("alias /{name}=\"{exe} {args}\"\n");
+        if *name != "lyra" {
+            s += &format!("alias /{name}=\"{exe} {args}\"\n");
+        }
     }
+    // /lyra fix puts the suggested command on the next prompt line, unrun.
+    s += &format!(
+        "_lyra_ask() {{\n  local f; f=$(mktemp) || return\n  {exe} ask --suggest-to \"$f\" \"$@\"\n  if [[ -s $f ]]; then\n    print -z -- \"$(<$f)\"\n    print -P '%F{{8}}  the suggested fix is on your prompt line: Enter runs it, or edit it first%f'\n  fi\n  command rm -f -- \"$f\"\n}}\nalias /lyra=_lyra_ask\n"
+    );
     s += &format!("_lyra_reload() {{ eval \"$({exe} init zsh)\"; print -P '%F{{green}}✓%f LyraLine reloaded'; }}\nalias /reload=_lyra_reload\n");
     s
 }
@@ -33,8 +39,14 @@ pub fn slash_zsh(exe: &str) -> String {
 pub fn slash_bash(exe: &str) -> String {
     let mut s = String::from("# Slash commands (/help lists them).\n");
     for (name, args, _) in SLASH {
-        s += &format!("function /{name} {{ {exe} {args} \"$@\"; }}\n");
+        if *name != "lyra" {
+            s += &format!("function /{name} {{ {exe} {args} \"$@\"; }}\n");
+        }
     }
+    // /lyra fix leaves the suggested command one ↑ away in history, unrun.
+    s += &format!(
+        "function /lyra {{\n  local f; f=$(mktemp) || return\n  {exe} ask --suggest-to \"$f\" \"$@\"\n  if [[ -s $f ]]; then\n    history -s -- \"$(<\"$f\")\"\n    echo '  the suggested fix is in your history: press ↑ to get it'\n  fi\n  command rm -f -- \"$f\"\n}}\n"
+    );
     s += &format!("function /reload {{ eval \"$({exe} init bash)\"; echo '✓ LyraLine reloaded'; }}\n");
     s
 }

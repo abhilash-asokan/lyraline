@@ -211,6 +211,7 @@ A failure breaks the combo. Ctrl-C doesn't: stopping something yourself isn't a 
 - **Show it off**: `lyraline share` saves a 1200×630 image of Lyra (in today's outfit), the neon wordmark and your numbers on the theme's synthwave sunset.
 - **Weekly recap**: `/recap` sums up your last 7 days, and `lyraline recap --png recap.png` turns it into a shareable card. It shows on the splash on Mondays.
 - **Sidekicks**: Lyra brings a companion: **Byte** the sarcastic cyber-cat, **Pixel** or **Kit**. Pick one with `/companion pixel`, or `/companion none`.
+- **Ask Lyra** (opt-in, Claude API): `/lyra why is this slow?`, `/lyra fix` after a failure (the fix lands on your next prompt line for you to run), or `/lyra today` for an end-of-day recap.
 - **Moods on demand**: `/mood hyped` forces a mood for an hour, `/mood auto` hands control back.
 - **Bring your own mascot**: `lyraline sprite init robo` copies Lyra's five moods into `~/.config/lyraline/sprites/robo/` as PNGs. Redraw them in any pixel editor (any size; transparent is background; missing moods fall back to `idle.png`), then `lyraline sprite use robo`. Your sprite shows up on the splash, in `/mascot`, `share`, `card` and the recap. `lyraline sprite use lyra` brings her back.
 - **Outfits**: a Santa hat in December, a witch hat in October, sakura in spring, and a party hat on your birthday (`[mascot] birthday = "MM-DD"`).
@@ -358,6 +359,8 @@ min_duration_s = 10
 | `/mood <idle\|happy\|hyped\|shocked\|sleepy\|auto>` | Force Lyra's mood for an hour |
 | `/companion <byte\|pixel\|kit\|none>` | Pick a sidekick |
 | `/lyra <question>` or `lyraline ask` | Ask Lyra via the Claude API (opt-in). Pipe output in: `cargo build 2>&1 \| lyraline ask why` |
+| `/lyra fix` | Why the last command failed, plus one command to fix it: zsh puts it on your prompt line, bash one ↑ away. It never runs by itself. Pipe the error in for a better answer: `npm test 2>&1 \| /lyra fix` |
+| `/lyra today` | An end-of-day recap in Lyra's voice (sends today's counts, no commands) |
 | `/config` | Open the config in `$EDITOR` |
 | `/doctor` or `lyraline doctor` | Check the hook, font, terminal, speed and config, and say how to fix what's off |
 | `/reload` | Reload LyraLine in this shell after an update |

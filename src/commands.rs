@@ -383,7 +383,7 @@ pub fn recap(cfg: &Config, png: Option<std::path::PathBuf>, now: i64) {
 
 // ── Utility ─────────────────────────────────────────────────────────────────
 
-pub fn ask(cfg: &Config, words: Vec<String>) {
+pub fn ask(cfg: &Config, words: Vec<String>, suggest_to: Option<std::path::PathBuf>) {
     use std::io::Read;
     let theme = cfg.theme();
     let p = &theme.colors;
@@ -395,10 +395,15 @@ pub fn ask(cfg: &Config, words: Vec<String>) {
         Some(s).filter(|s| !s.trim().is_empty())
     };
     let state = State::load();
+    let question = words.join(" ");
+    let fix = matches!(crate::ai::mode(&question), crate::ai::Mode::Fix(_));
+    if fix && state.last_status == 0 && piped.is_none() && cfg.ai.enabled {
+        die(format!("your last command (`{}`) worked: nothing to fix. Pipe an error in: cmd 2>&1 | lyraline ask fix", state.last_cmd));
+    }
     if terminal_caps::stdout_is_tty() {
         eprint!("{}{} is thinking…{RESET}\r", p.muted.fg(), cfg.mascot.name);
     }
-    let res = crate::ai::ask(cfg, &words.join(" "), &state, piped);
+    let res = crate::ai::ask(cfg, &question, &state, piped);
     if terminal_caps::stdout_is_tty() {
         eprint!("\x1b[2K\r");
     }
@@ -409,6 +414,11 @@ pub fn ask(cfg: &Config, words: Vec<String>) {
                 println!("  {}{l}{RESET}", p.text.fg());
             }
             println!();
+            if fix {
+                if let (Some(cmd), Some(path)) = (crate::ai::suggested_command(&text), suggest_to) {
+                    let _ = std::fs::write(path, cmd);
+                }
+            }
         }
         Err(e) => die(e),
     }

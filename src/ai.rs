@@ -55,10 +55,89 @@ fn system_prompt(name: &str) -> String {
     )
 }
 
+/// What `/lyra` was asked for: `/lyra fix …`, `/lyra today`, or anything else.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Mode<'a> {
+    Ask(&'a str),
+    Fix(&'a str),
+    Today,
+}
+
+pub fn mode(question: &str) -> Mode<'_> {
+    let q = question.trim();
+    match q.split_once(char::is_whitespace).map(|(a, b)| (a, b.trim())).unwrap_or((q, "")) {
+        ("fix", rest) => Mode::Fix(rest),
+        ("today", "") => Mode::Today,
+        _ => Mode::Ask(q),
+    }
+}
+
+/// The one command in a reply's last ```sh block, if it is a single line.
+pub fn suggested_command(reply: &str) -> Option<String> {
+    let mut blocks = Vec::new();
+    let mut cur: Option<Vec<&str>> = None;
+    for line in reply.lines() {
+        let t = line.trim();
+        if let Some(lang) = t.strip_prefix("```") {
+            match cur.take() {
+                Some(b) => blocks.push(b),
+                None if matches!(lang, "" | "sh" | "bash" | "zsh" | "shell" | "console" | "fish" | "powershell") => cur = Some(Vec::new()),
+                None => cur = Some(vec!["\0"]), // another language: never a suggestion
+            }
+        } else if let Some(b) = cur.as_mut() {
+            b.push(line);
+        }
+    }
+    let cmds: Vec<String> = blocks
+        .last()?
+        .iter()
+        .map(|l| l.trim().trim_start_matches("$ ").trim().to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    match cmds.as_slice() {
+        [one] if one != "\0" => Some(one.clone()),
+        _ => None,
+    }
+}
+
+/// Today's numbers, for `/lyra today`: counts only, no commands.
+fn today_summary(state: &State) -> String {
+    let now = crate::time::now_secs();
+    let today = crate::time::local(now).date_key();
+    let d = state.daily.get(&today).cloned().unwrap_or_default();
+    let unlocked: Vec<&str> = state
+        .achievements
+        .iter()
+        .filter(|(_, at)| crate::time::local(**at).date_key() == today)
+        .filter_map(|(id, _)| crate::game::achievement(id).map(|a| a.name))
+        .collect();
+    format!(
+        "My terminal day so far: {} commands ({} clean, {} failed), {} commits, {} pushes, {} test runs, {} builds, \
+         best combo {}x, +{} XP, now level {}, {}-day streak, daily quest {}. Achievements unlocked today: {}.",
+        d.cmds,
+        d.clean,
+        d.fails,
+        d.commits,
+        d.pushes,
+        d.tests,
+        d.builds,
+        d.best_combo,
+        d.xp,
+        state.level(),
+        state.current_streak(&today),
+        if d.quest_done { "done" } else { "not done" },
+        if unlocked.is_empty() { "none".to_string() } else { unlocked.join(", ") }
+    )
+}
+
 /// Build the request body. Public for tests.
 pub fn body(cfg: &Config, question: &str, state: &State, piped: Option<&str>) -> serde_json::Value {
     let mut user = String::new();
-    if !state.last_cmd.is_empty() {
+    let mode = mode(question);
+    if mode == Mode::Today {
+        user += &today_summary(state);
+        user += "\n\nGive me a short end-of-day recap in your voice: what went well, and one small thing to try tomorrow. Three or four sentences.";
+    } else if !state.last_cmd.is_empty() {
         user += &format!("My last command was `{}` (exit status {}).\n", state.last_cmd, state.last_status);
     }
     if let Ok(cwd) = std::env::current_dir() {
@@ -67,16 +146,29 @@ pub fn body(cfg: &Config, question: &str, state: &State, piped: Option<&str>) ->
     if let Some(p) = piped {
         user += &format!("\nHere is the output I piped in:\n<output>\n{p}\n</output>\n");
     }
-    user += "\n";
-    user += if question.trim().is_empty() {
-        if state.last_status != 0 {
-            "Why did my last command fail, and how do I fix it?"
-        } else {
-            "Any tips for what I just ran?"
+    match mode {
+        Mode::Today => {}
+        Mode::Fix(extra) => {
+            user += "\nMy last command failed. In one or two sentences, say the most likely cause. Then give the single \
+                     command most likely to fix it, alone in a ```sh block. If you can't tell without seeing the error, \
+                     say what to pipe into `lyraline ask fix` instead and give no command.";
+            if !extra.is_empty() {
+                user += &format!("\nMore context: {extra}");
+            }
         }
-    } else {
-        question
-    };
+        Mode::Ask(q) => {
+            user += "\n";
+            user += if q.is_empty() {
+                if state.last_status != 0 {
+                    "Why did my last command fail, and how do I fix it?"
+                } else {
+                    "Any tips for what I just ran?"
+                }
+            } else {
+                q
+            };
+        }
+    }
     let mut b = serde_json::json!({
         "model": cfg.ai.model,
         "max_tokens": 16000,
@@ -200,6 +292,37 @@ mod tests {
         let msg = b["messages"][0]["content"].as_str().unwrap();
         assert!(msg.contains("cargo build") && msg.contains("101") && msg.contains("E0502"));
         assert!(msg.contains("Why did my last command fail"));
+    }
+
+    #[test]
+    fn modes() {
+        assert_eq!(mode("fix"), Mode::Fix(""));
+        assert_eq!(mode(" fix it was a typo "), Mode::Fix("it was a typo"));
+        assert_eq!(mode("today"), Mode::Today);
+        assert_eq!(mode("today is friday?"), Mode::Ask("today is friday?"));
+        assert_eq!(mode("fixtures?"), Mode::Ask("fixtures?"));
+    }
+
+    #[test]
+    fn fix_and_today_requests() {
+        let cfg = Config::default();
+        let state = State { last_cmd: "npm tset".into(), last_status: 1, ..Default::default() };
+        let fix = body(&cfg, "fix", &state, None);
+        let msg = fix["messages"][0]["content"].as_str().unwrap();
+        assert!(msg.contains("npm tset") && msg.contains("```sh"));
+        let today = body(&cfg, "today", &state, None);
+        let msg = today["messages"][0]["content"].as_str().unwrap();
+        assert!(msg.contains("end-of-day") && !msg.contains("npm tset"), "today sends counts, not commands");
+    }
+
+    #[test]
+    fn picks_out_the_suggested_command() {
+        let r = "Typo in the script name.\n```sh\nnpm test\n```";
+        assert_eq!(suggested_command(r).as_deref(), Some("npm test"));
+        assert_eq!(suggested_command("```bash\n$ cargo clean\n```").as_deref(), Some("cargo clean"));
+        assert_eq!(suggested_command("```sh\na\nb\n```"), None, "several commands: no suggestion");
+        assert_eq!(suggested_command("```rust\nfn main() {}\n```"), None);
+        assert_eq!(suggested_command("no code here"), None);
     }
 
     #[test]

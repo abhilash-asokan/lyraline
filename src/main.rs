@@ -101,6 +101,9 @@ enum Cmd {
     /// Ask Lyra a question via the Claude API (also `/lyra`; opt-in, see [ai] in the config).
     /// Pipe output in: `cargo build 2>&1 | lyraline ask why`
     Ask {
+        /// For `fix`: write the suggested command here (the zsh / bash /lyra puts it on your next line)
+        #[arg(long, hide = true)]
+        suggest_to: Option<PathBuf>,
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         question: Vec<String>,
     },
@@ -553,7 +556,7 @@ fn main() {
         Cmd::Achievements => commands::achievements(&Config::load()),
         Cmd::Quest => commands::quest(&Config::load(), now),
         Cmd::Recap { png } => commands::recap(&Config::load(), png, now),
-        Cmd::Ask { question } => commands::ask(&Config::load(), question),
+        Cmd::Ask { question, suggest_to } => commands::ask(&Config::load(), question, suggest_to),
         Cmd::Config { path } => commands::config(!path),
         Cmd::Commands => commands::list_commands(&Config::load()),
         Cmd::Doctor => std::process::exit(doctor::run(&Config::load())),
