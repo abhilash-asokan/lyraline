@@ -54,6 +54,8 @@ pub struct State {
     pub streak: u32,
     pub best_streak: u32,
     pub streak_day: String,
+    /// Stacks you've built or tested in (rust, swift, salesforce, …).
+    pub stacks: std::collections::BTreeSet<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -205,9 +207,10 @@ pub fn level_for(xp: u64) -> u32 {
     l
 }
 
-pub fn classify(cmd: &str) -> Kind {
+/// The command's words with env assignments and wrappers skipped
+/// (`FOO=1 sudo time cargo test` → `cargo test`), the program without its path.
+fn tokens(cmd: &str) -> Vec<&str> {
     let mut toks: Vec<&str> = cmd.split_whitespace().collect();
-    // Skip env assignments and wrappers: `FOO=1 sudo time cargo test`
     while let Some(t) = toks.first() {
         if t.contains('=') || matches!(*t, "sudo" | "time" | "command" | "nice" | "env") {
             toks.remove(0);
@@ -215,10 +218,36 @@ pub fn classify(cmd: &str) -> Kind {
             break;
         }
     }
+    if let Some(f) = toks.first_mut() {
+        *f = f.rsplit('/').next().unwrap_or(f);
+    }
+    toks
+}
+
+/// Which tech stack a build or test command belongs to.
+pub fn stack_of(cmd: &str) -> Option<&'static str> {
+    Some(match *tokens(cmd).first()? {
+        "cargo" => "rust",
+        "go" => "go",
+        "swift" | "xcodebuild" => "swift",
+        "npm" | "pnpm" | "yarn" | "bun" | "deno" | "jest" | "vitest" => "javascript",
+        "pytest" => "python",
+        "rspec" => "ruby",
+        "phpunit" => "php",
+        "dotnet" => "dotnet",
+        "mix" => "elixir",
+        "gradle" | "gradlew" | "mvn" => "jvm",
+        "sf" | "sfdx" => "salesforce",
+        "docker" => "docker",
+        _ => return None,
+    })
+}
+
+pub fn classify(cmd: &str) -> Kind {
+    let toks = tokens(cmd);
     let Some(&first) = toks.first() else { return Kind::Other };
     let rest = &toks[1..];
     let has = |w: &str| rest.iter().any(|t| *t == w);
-    let first = first.rsplit('/').next().unwrap_or(first);
 
     match first {
         "git" => match rest.first().copied() {
@@ -228,7 +257,7 @@ pub fn classify(cmd: &str) -> Kind {
         },
         "pytest" | "jest" | "vitest" | "rspec" | "phpunit" => Kind::Test,
         "cargo" | "go" | "swift" | "npm" | "pnpm" | "yarn" | "bun" | "deno" | "dotnet" | "mix" | "make"
-        | "gradle" | "./gradlew" | "mvn" | "xcodebuild" => {
+        | "gradle" | "gradlew" | "mvn" | "xcodebuild" => {
             if has("test") || has("t") && first == "cargo" {
                 Kind::Test
             } else if has("build") || has("b") && first == "cargo" || first == "make" || first == "xcodebuild"
@@ -416,6 +445,11 @@ impl State {
             }
             if fixed {
                 self.fixes += 1;
+            }
+            if matches!(kind, Kind::Test | Kind::Build) {
+                if let Some(st) = stack_of(cmd) {
+                    self.stacks.insert(st.to_string());
+                }
             }
         } else {
             self.failures += 1;

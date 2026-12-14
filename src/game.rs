@@ -80,6 +80,11 @@ pub const ACHIEVEMENTS: &[Achievement] = &[
     a("commit-legend", "Commit Legend", "Make 1,000 commits", Gold),
     a("frequent-flyer", "Frequent Flyer", "Push 50 times", Silver),
     a("test-pilot", "Test Pilot", "Run your tests 100 times", Silver),
+    a("apple-orchard", "Apple Orchard", "Build with Xcode or Swift", Bronze),
+    a("cloud-deploy", "Cloud Deploy", "Deploy to a Salesforce org", Bronze),
+    a("shipwright", "Shipwright", "Build a Docker image", Bronze),
+    a("polyglot", "Polyglot", "Build or test in 3 different stacks", Silver),
+    a("omniglot", "Omniglot", "Build or test in 5 different stacks", Gold),
     a("quest-7", "Questline", "Finish 7 daily quests", Silver),
     a("streak-7", "On a Roll", "Code 7 days in a row", Bronze),
     a("streak-30", "Habit Forming", "Code 30 days in a row", Silver),
@@ -131,6 +136,11 @@ fn table(s: &State, m: &Moment, kind: Kind, fixed: bool) -> Vec<(&'static str, b
         ("commit-legend", s.commits >= 1000),
         ("frequent-flyer", s.pushes >= 50),
         ("test-pilot", s.tests >= 100),
+        ("apple-orchard", ok && kind == Kind::Build && crate::rpg::stack_of(m.cmd) == Some("swift")),
+        ("cloud-deploy", ok && kind == Kind::Build && crate::rpg::stack_of(m.cmd) == Some("salesforce")),
+        ("shipwright", ok && kind == Kind::Build && crate::rpg::stack_of(m.cmd) == Some("docker")),
+        ("polyglot", s.stacks.len() >= 3),
+        ("omniglot", s.stacks.len() >= 5),
         ("quest-7", s.quests_done >= 7),
         ("streak-7", s.streak >= 7),
         ("streak-30", s.streak >= 30),
@@ -357,7 +367,7 @@ mod tests {
         checked.sort_unstable();
         ids.sort_unstable();
         assert_eq!(checked, ids);
-        assert_eq!(ids.len(), 30);
+        assert_eq!(ids.len(), 35);
     }
 
     #[test]
@@ -376,5 +386,18 @@ mod tests {
         assert!(got("gti status", 127, 12, 2, Kind::Other).contains(&"did-you-mean"));
         assert!(got("git rebase main", 0, 12, 2, Kind::Other).contains(&"merge-day"));
         assert!(!got("git rebase --abort", 0, 12, 2, Kind::Other).contains(&"merge-day"));
+    }
+
+    #[test]
+    fn stack_achievements() {
+        let mut s = State::default();
+        let o = s.record(0, "sf project deploy start -o dev", 1_000, "2026-12-14");
+        assert!(o.unlocked.contains(&"cloud-deploy"));
+        let o = s.record(0, "xcodebuild -scheme App", 1_000, "2026-12-14");
+        assert!(o.unlocked.contains(&"apple-orchard"));
+        assert!(!s.achievements.contains_key("polyglot"));
+        assert!(s.record(0, "cargo build", 1_000, "2026-12-14").unlocked.contains(&"polyglot"));
+        s.record(0, "./gradlew test", 1_000, "2026-12-14"); // ./gradlew is the jvm stack
+        assert_eq!(s.stacks.iter().map(String::as_str).collect::<Vec<_>>(), ["jvm", "rust", "salesforce", "swift"]);
     }
 }
