@@ -5,6 +5,7 @@ edition = "2021"
 rust-version = "1.74"
 description = "Anime/cyber Powerline prompt, splash screen and RPG HUD for your terminal"
 license = "MIT"
+repository = "https://github.com/abhilash-asokan/lyraline"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }

@@ -9,7 +9,7 @@
 A blazing-fast Powerline prompt with a pixel-art companion who cheers your streaks,<br>
 panics at your stack traces, and levels up with you, one command at a time.
 
-[![CI](https://github.com/OWNER/lyraline/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/lyraline/actions/workflows/ci.yml)
+[![CI](https://github.com/abhilash-asokan/lyraline/actions/workflows/ci.yml/badge.svg)](https://github.com/abhilash-asokan/lyraline/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/built_with-Rust-FF79C6?style=flat-square&logo=rust&logoColor=white)
 ![Platforms](https://img.shields.io/badge/macOS_·_Linux-8BE9FD?style=flat-square&logo=apple&logoColor=13111C)
 ![Shells](https://img.shields.io/badge/zsh_·_bash_·_fish-F1FA8C?style=flat-square&logo=gnubash&logoColor=13111C)
@@ -61,7 +61,7 @@ A single Rust binary. About 4 ms per prompt, and a strict 15 ms budget for git s
 ## ▸ Install in 30 seconds
 
 ```sh
-git clone https://github.com/OWNER/lyraline.git
+git clone https://github.com/abhilash-asokan/lyraline.git
 cd lyraline
 ./install.sh
 ```
@@ -311,7 +311,7 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 - [ ] Homebrew tap: `brew install lyraline`
 - [ ] PowerShell support for Windows
 
-Ideas welcome. [Open an issue](https://github.com/OWNER/lyraline/issues).
+Ideas welcome. [Open an issue](https://github.com/abhilash-asokan/lyraline/issues).
 
 <br>
 
