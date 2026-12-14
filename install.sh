@@ -132,6 +132,11 @@ say "Building (release)"
 ( cd "$REPO_DIR" && cargo build --release --locked --quiet ) || die "build failed — see the errors above."
 ok "built target/release/lyraline"
 
+# In a git clone, turn on the repo's hooks (keeps AI attribution out of commits).
+if git -C "$REPO_DIR" rev-parse --git-dir >/dev/null 2>&1 && [[ -d "$REPO_DIR/.githooks" ]]; then
+  git -C "$REPO_DIR" config core.hooksPath .githooks && ok "enabled repo git hooks (.githooks)"
+fi
+
 # ── 3. Install the binary ───────────────────────────────────────────────────
 say "Installing to $BIN_DIR"
 mkdir -p "$BIN_DIR"

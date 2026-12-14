@@ -323,6 +323,9 @@ cargo run -- mascot --scale 2  # see your changes
 scripts/readme-art/gen.sh      # regenerate every README image from real output
 ```
 
+> [!NOTE]
+> **Human contributors only.** AI tools are welcome as helpers, but never as credited authors. `./install.sh` turns on a git hook that strips AI co-author lines and rejects AI author identities, and CI checks every commit. Rules for AI agents are in [`AGENTS.md`](AGENTS.md).
+
 Every image in this README is real LyraLine output, rendered by `scripts/readme-art/gen.sh`. If you change how something looks, regenerate the images and they'll stay accurate.
 
 <br>

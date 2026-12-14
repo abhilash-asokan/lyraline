@@ -6,6 +6,15 @@ on:
   pull_request:
 
 jobs:
+  no-ai-attribution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No AI agents as authors, committers or co-authors
+        run: scripts/check-no-ai-attribution.sh
+
   test:
     strategy:
       fail-fast: false

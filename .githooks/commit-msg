@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Keep AI agents out of this repo's commit history.
+# - Strips AI co-author / "Generated with …" lines from the message.
+# - Rejects the commit if the author or committer is an AI identity.
+# Enabled by ./install.sh (git config core.hooksPath .githooks).
+set -euo pipefail
+
+msg_file="$1"
+root="$(git rev-parse --show-toplevel)"
+# shellcheck source=../scripts/ai-attribution-patterns.sh
+source "$root/scripts/ai-attribution-patterns.sh"
+
+for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  ident="$(git var "$who")"
+  if printf '%s' "$ident" | grep -qiE "$AI_IDENTITY_RE"; then
+    echo "✗ commit rejected: ${who%_IDENT} is an AI identity: ${ident%%>*}>" >&2
+    echo "  Commit as yourself (check: git config user.name / user.email)." >&2
+    exit 1
+  fi
+done
+
+if grep -qiE "$AI_TRAILER_RE|$AI_BANNER_RE" "$msg_file"; then
+  tmp="$(mktemp)"
+  grep -viE "$AI_TRAILER_RE|$AI_BANNER_RE" "$msg_file" > "$tmp" || true
+  # Drop trailing blank lines left behind by the removed trailer.
+  awk '{ lines[NR] = $0 } END { n = NR; while (n > 0 && lines[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print lines[i] }' "$tmp" > "$msg_file"
+  rm -f "$tmp"
+  echo "ℹ removed AI attribution lines from the commit message" >&2
+fi
+
+if ! grep -qvE '^[[:space:]]*(#.*)?$' "$msg_file"; then
+  echo "✗ commit message is empty after removing AI attribution" >&2
+  exit 1
+fi
