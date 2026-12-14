@@ -4,7 +4,7 @@
 #   scripts/update-homebrew.sh v0.3.0 --print  just print it
 #
 # The tap lives in github.com/abhilash-asokan/homebrew-lyraline, so users run
-#   brew install abhilash-asokan/lyraline/lyraline
+#   brew tap abhilash-asokan/lyraline && brew trust abhilash-asokan/lyraline && brew install lyraline
 # Commits use this repo's git identity (git -c, nothing is reconfigured).
 set -euo pipefail
 
@@ -25,7 +25,6 @@ formula() {
 class Lyraline < Formula
   desc "Anime/cyber Powerline prompt, splash screen and RPG HUD for your terminal"
   homepage "https://github.com/$REPO"
-  version "$VERSION"
   license "MIT"
 
   on_macos do
