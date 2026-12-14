@@ -23,6 +23,8 @@ mod terminal_caps;
 mod terminals;
 mod themegen;
 mod time;
+#[cfg(windows)]
+mod win;
 
 use clap::{Parser, Subcommand};
 use color::{BOLD, RESET};
@@ -293,6 +295,8 @@ fn animate_outcome(cfg: &Config, theme: &Theme, state: &mut State, o: &Outcome, 
 }
 
 fn main() {
+    #[cfg(windows)]
+    win::enable_vt();
     let cli = Cli::parse();
     let now = time::now_secs();
 

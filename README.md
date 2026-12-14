@@ -66,6 +66,14 @@ curl -fsSL https://raw.githubusercontent.com/abhilash-asokan/lyraline/main/insta
 
 That downloads a prebuilt binary for macOS (Apple Silicon or Intel) or Linux (x86_64 or ARM), checks its SHA-256, and hooks it into your shell. No Rust needed. Options go after `bash -s --`, for example `… | bash -s -- --theme tokyo-neon`.
 
+**Windows** (PowerShell, beta):
+
+```powershell
+irm https://raw.githubusercontent.com/abhilash-asokan/lyraline/main/install.ps1 | iex
+```
+
+It installs `lyraline.exe` to `%LOCALAPPDATA%\lyraline\bin`, adds it to your PATH and hooks your PowerShell profile. Use Windows Terminal with a Nerd Font. The prompt, slash commands and the `/theme` picker are supported; the splash animation can't be skipped with a key yet. Windows support is new, so please report anything that looks off.
+
 **Homebrew** (macOS and Linux):
 
 ```sh
@@ -107,7 +115,7 @@ Running it again is safe: it updates the binary and replaces its own hook.
 
 Set `LYRALINE_PREFIX=/usr/local` to install somewhere other than `~/.local`.
 
-**Manual setup:** run `cargo install --path .`, then add `eval "$(lyraline init zsh)"` to `~/.zshrc`. Use `init bash` for bash, or `lyraline init fish | source` for fish.
+**Manual setup:** run `cargo install --path .`, then add `eval "$(lyraline init zsh)"` to `~/.zshrc`. Use `init bash` for bash, `lyraline init fish | source` for fish, or `Invoke-Expression (& lyraline init powershell | Out-String)` in your PowerShell `$PROFILE`.
 
 </details>
 
@@ -366,7 +374,7 @@ min_duration_s = 10
 | `lyraline background [--out FILE] [--size 2560x1600]` | Write the theme's sunset wallpaper |
 | `lyraline theme list \| show <name> \| set <name>` | Browse and switch themes from scripts |
 | `lyraline setup-terminal <ghostty\|kitty\|wezterm\|iterm2\|warp> [--write]` | Matching terminal config |
-| `lyraline init <zsh\|bash\|fish>` | Print the shell hook |
+| `lyraline init <zsh\|bash\|fish\|powershell>` | Print the shell hook |
 
 Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRALINE_GRAPHICS=kitty|iterm|halfblock` forces a graphics mode. `LYRALINE_NO_SPLASH=1` skips the splash. `LYRALINE_NO_ANIM=1` turns off animations. [`NO_COLOR`](https://no-color.org) turns off colours (the splash falls back to text, and heatmaps to ░▒▓█).
 
@@ -399,7 +407,7 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 - [x] `/lyra`: ask your mascot (Claude API, opt-in)
 - [x] Bring your own sprite (PNG packs for custom mascots)
 - [x] Prebuilt binaries, a one-line installer and a Homebrew tap
-- [ ] PowerShell support for Windows
+- [x] PowerShell and Windows (beta)
 
 Ideas welcome. [Open an issue](https://github.com/abhilash-asokan/lyraline/issues).
 

@@ -86,6 +86,17 @@ fn rc_for(shell: &str) -> Option<(PathBuf, String)> {
         "zsh" => Some((zdot.join(".zshrc"), "eval \"$(lyraline init zsh)\"".into())),
         "bash" => Some((home.join(".bashrc"), "eval \"$(lyraline init bash)\"".into())),
         "fish" => Some((cfg_home.join("fish/config.fish"), "lyraline init fish | source".into())),
+        "pwsh" | "powershell" => {
+            // PowerShell 7, then Windows PowerShell, then pwsh on macOS / Linux.
+            let docs = home.join("Documents");
+            let candidates = [
+                docs.join("PowerShell/Microsoft.PowerShell_profile.ps1"),
+                docs.join("WindowsPowerShell/Microsoft.PowerShell_profile.ps1"),
+                cfg_home.join("powershell/Microsoft.PowerShell_profile.ps1"),
+            ];
+            let rc = candidates.iter().find(|p| p.is_file()).unwrap_or(&candidates[0]).clone();
+            Some((rc, "Invoke-Expression (& lyraline init powershell | Out-String)".into()))
+        }
         _ => None,
     }
 }
@@ -198,7 +209,11 @@ fn checks() -> Vec<Check> {
     }
 
     // Shell hook and conflicting prompt themes
-    let shell = std::env::var("SHELL").ok().and_then(|s| Path::new(&s).file_name().map(|f| f.to_string_lossy().to_string()));
+    // Windows has no $SHELL; PowerShell is the one setting PSModulePath.
+    let shell = std::env::var("SHELL")
+        .ok()
+        .and_then(|s| Path::new(&s).file_name().map(|f| f.to_string_lossy().to_string()))
+        .or_else(|| std::env::var_os("PSModulePath").map(|_| "pwsh".to_string()));
     match shell.as_deref().and_then(|s| rc_for(s).map(|r| (s, r))) {
         None => out.push(warn(
             "shell",
@@ -210,7 +225,12 @@ fn checks() -> Vec<Check> {
             if has_hook(&src) {
                 out.push(ok("shell", format!("{sh} hook in {}", tilde(&rc))));
             } else {
-                out.push(fail("shell", format!("no LyraLine hook in {}", tilde(&rc)), format!("echo '{line}' >> {}", tilde(&rc))));
+                let fix = if matches!(sh, "pwsh" | "powershell") {
+                    format!("Add-Content $PROFILE '{line}'")
+                } else {
+                    format!("echo '{line}' >> {}", tilde(&rc))
+                };
+                out.push(fail("shell", format!("no LyraLine hook in {}", tilde(&rc)), fix));
             }
             for c in conflicts(&src) {
                 out.push(warn("conflict", format!("{c} is also set up in {}", tilde(&rc)), "turn it off, or it will overwrite LyraLine's prompt"));

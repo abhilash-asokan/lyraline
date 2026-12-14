@@ -1,5 +1,6 @@
 pub mod bash;
 pub mod fish;
+pub mod powershell;
 pub mod zsh;
 
 /// Slash commands: (name, lyraline arguments, what it does).
@@ -38,6 +39,15 @@ pub fn slash_bash(exe: &str) -> String {
     s
 }
 
+pub fn slash_powershell() -> String {
+    let mut s = String::from("# Slash commands (/help lists them).\n");
+    for (name, args, _) in SLASH {
+        s += &format!("function global:/{name} {{ & $global:__LyraExe {args} @args }}\n");
+    }
+    s += "function global:/reload { Invoke-Expression (& $global:__LyraExe init powershell | Out-String); Write-Host '✓ LyraLine reloaded' }\n";
+    s
+}
+
 pub fn slash_fish(exe: &str) -> String {
     let mut s = String::from("# Slash commands (/help lists them).\n");
     for (name, args, _) in SLASH {
@@ -52,6 +62,8 @@ pub enum Shell {
     Zsh,
     Bash,
     Fish,
+    #[value(alias = "pwsh")]
+    Powershell,
     /// Raw ANSI, no prompt-escape wrapping (for previews / other shells)
     Plain,
 }
@@ -80,12 +92,15 @@ impl Shell {
             .ok()
             .and_then(|p| p.to_str().map(stable_exe))
             .unwrap_or_else(|| "lyraline".into());
+        if self == Shell::Powershell {
+            return powershell::init(&format!("'{}'", exe.replace('\'', "''")));
+        }
         let exe = format!("'{}'", exe.replace('\'', "'\\''"));
         match self {
             Shell::Zsh => zsh::init(&exe),
             Shell::Bash => bash::init(&exe),
             Shell::Fish => fish::init(&exe),
-            Shell::Plain => String::new(),
+            Shell::Plain | Shell::Powershell => String::new(),
         }
     }
 }
@@ -104,7 +119,7 @@ mod tests {
 
     #[test]
     fn slash_commands_in_every_shell() {
-        for sh in [Shell::Zsh, Shell::Bash, Shell::Fish] {
+        for sh in [Shell::Zsh, Shell::Bash, Shell::Fish, Shell::Powershell] {
             let init = sh.init_script();
             for (name, _, _) in SLASH {
                 assert!(init.contains(&format!("/{name}")), "{sh:?} /{name}");

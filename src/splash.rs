@@ -375,8 +375,25 @@ pub fn print(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) {
 }
 
 /// Lets a keypress cut the animation short without eating the key.
+#[cfg(unix)]
 struct KeyWatch(Option<libc::termios>);
 
+/// Windows: the animation is short; it simply plays out.
+#[cfg(not(unix))]
+struct KeyWatch;
+
+#[cfg(not(unix))]
+impl KeyWatch {
+    fn start() -> KeyWatch {
+        KeyWatch
+    }
+
+    fn pressed(&self) -> bool {
+        false
+    }
+}
+
+#[cfg(unix)]
 impl KeyWatch {
     fn start() -> KeyWatch {
         unsafe {
@@ -403,6 +420,7 @@ impl KeyWatch {
     }
 }
 
+#[cfg(unix)]
 impl Drop for KeyWatch {
     fn drop(&mut self) {
         if let Some(t) = self.0 {

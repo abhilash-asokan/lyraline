@@ -11,19 +11,27 @@ use crate::shell::Shell;
 use crate::sprites;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::io::AsRawFd;
 use std::path::Path;
 use std::time::Duration;
 
-/// Puts the tty into key-at-a-time mode and always puts it back.
+/// Puts the terminal into key-at-a-time mode and always puts it back.
+/// `tty` is written to, `input` read from (the same device on Unix; the
+/// console's input and output on Windows).
 struct RawTty {
     tty: File,
+    input: File,
+    #[cfg(unix)]
     saved: libc::termios,
+    #[cfg(windows)]
+    _raw: crate::win::RawInput,
 }
 
 impl RawTty {
+    #[cfg(unix)]
     fn open() -> std::io::Result<RawTty> {
+        use std::os::unix::io::AsRawFd;
         let tty = OpenOptions::new().read(true).write(true).open("/dev/tty")?;
+        let input = tty.try_clone()?;
         let fd = tty.as_raw_fd();
         unsafe {
             let mut saved: libc::termios = std::mem::zeroed();
@@ -35,8 +43,16 @@ impl RawTty {
             raw.c_cc[libc::VMIN] = 1;
             raw.c_cc[libc::VTIME] = 0;
             libc::tcsetattr(fd, libc::TCSANOW, &raw);
-            Ok(RawTty { tty, saved })
+            Ok(RawTty { tty, input, saved })
         }
+    }
+
+    #[cfg(windows)]
+    fn open() -> std::io::Result<RawTty> {
+        let tty = OpenOptions::new().read(true).write(true).open("CONOUT$")?;
+        let input = OpenOptions::new().read(true).write(true).open("CONIN$")?;
+        let _raw = crate::win::RawInput::new(&input)?;
+        Ok(RawTty { tty, input, _raw })
     }
 }
 
@@ -45,7 +61,9 @@ impl Drop for RawTty {
         // Cursor back on, line wrapping back on.
         let _ = self.tty.write_all(b"\x1b[?25h\x1b[?7h");
         let _ = self.tty.flush();
+        #[cfg(unix)]
         unsafe {
+            use std::os::unix::io::AsRawFd;
             libc::tcsetattr(self.tty.as_raw_fd(), libc::TCSANOW, &self.saved);
         }
     }
@@ -166,7 +184,7 @@ pub fn choose(
         tty.tty.write_all(s.as_bytes())?;
         tty.tty.flush()?;
 
-        let n = tty.tty.read(&mut buf)?;
+        let n = tty.input.read(&mut buf)?;
         if n == 0 {
             break None;
         }

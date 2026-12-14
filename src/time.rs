@@ -38,9 +38,19 @@ pub fn local(t: i64) -> Local {
     }
 }
 
-/// UTC fallback for platforms without localtime_r.
-#[cfg(not(unix))]
+#[cfg(windows)]
 pub fn local(t: i64) -> Local {
+    crate::win::local(t).unwrap_or_else(|| utc(t))
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn local(t: i64) -> Local {
+    utc(t)
+}
+
+/// UTC, for when the platform can't tell us the local time.
+#[cfg(not(unix))]
+fn utc(t: i64) -> Local {
     let days = t.div_euclid(86_400);
     let secs = t.rem_euclid(86_400);
     let z = days + 719_468;

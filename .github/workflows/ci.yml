@@ -34,3 +34,26 @@ jobs:
           "$HOME/.local/bin/lyraline" prompt --shell plain
           ./install.sh --uninstall
           ! grep -q 'lyraline init' "$HOME/.bashrc"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - name: PowerShell hook loads, renders and defines the slash commands
+        shell: pwsh
+        run: |
+          cargo build --locked
+          $exe = (Resolve-Path target/debug/lyraline.exe).Path
+          $env:LYRALINE_SPLASH_SHOWN = '1'
+          Invoke-Expression (& $exe init powershell | Out-String)
+          $p = prompt
+          Write-Host $p
+          if ($p -notmatch 'LV') { throw "prompt didn't render" }
+          if (-not (Get-Command '/theme' -ErrorAction SilentlyContinue)) { throw 'slash commands missing' }
+          $help = /help | Out-String
+          if ($help -notmatch '/doctor') { throw "/help output: $help" }
+          & $exe doctor
+          if ($LASTEXITCODE -gt 1) { throw 'doctor crashed' }  # 1 = it found problems, fine here

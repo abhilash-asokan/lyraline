@@ -62,6 +62,10 @@ pub fn name() -> String {
 }
 
 pub fn width() -> usize {
+    #[cfg(windows)]
+    if let Some((w, _)) = crate::win::console_size() {
+        return w;
+    }
     #[cfg(unix)]
     unsafe {
         for fd in [1, 2, 0] {
@@ -99,7 +103,10 @@ pub fn stdout_is_tty() -> bool {
         libc::isatty(1) == 1
     }
     #[cfg(not(unix))]
-    true
+    {
+        use std::io::IsTerminal;
+        std::io::stdout().is_terminal()
+    }
 }
 
 pub fn stdin_is_tty() -> bool {
@@ -108,10 +115,17 @@ pub fn stdin_is_tty() -> bool {
         libc::isatty(0) == 1
     }
     #[cfg(not(unix))]
-    true
+    {
+        use std::io::IsTerminal;
+        std::io::stdin().is_terminal()
+    }
 }
 
 pub fn height() -> usize {
+    #[cfg(windows)]
+    if let Some((_, h)) = crate::win::console_size() {
+        return h;
+    }
     #[cfg(unix)]
     unsafe {
         for fd in [1, 2, 0] {

@@ -93,6 +93,7 @@ pub fn battery() -> Option<(u8, bool)> {
     }
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn parse_pmset(s: &str) -> Option<(u8, bool)> {
     let pct_at = s.find('%')?;
     let digits: String = s[..pct_at].chars().rev().take_while(|c| c.is_ascii_digit()).collect();
