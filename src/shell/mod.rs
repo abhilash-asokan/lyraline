@@ -77,7 +77,7 @@ impl Shell {
     pub fn init_script(self) -> String {
         let exe = std::env::current_exe()
             .ok()
-            .and_then(|p| p.to_str().map(String::from))
+            .and_then(|p| p.to_str().map(stable_exe))
             .unwrap_or_else(|| "lyraline".into());
         let exe = format!("'{}'", exe.replace('\'', "'\\''"));
         match self {
@@ -110,5 +110,40 @@ mod tests {
             }
             assert!(init.contains("/reload"), "{sh:?}");
         }
+    }
+}
+
+/// Homebrew runs us from a versioned Cellar path that `brew upgrade` deletes;
+/// point the hook at the stable `<prefix>/bin/lyraline` link instead.
+fn stable_exe(path: &str) -> String {
+    if let Some(i) = path.find("/Cellar/lyraline/") {
+        let link = format!("{}/bin/lyraline", &path[..i]);
+        if std::path::Path::new(&link).exists() {
+            return link;
+        }
+    }
+    path.to_string()
+}
+
+#[cfg(test)]
+mod exe_tests {
+    use super::stable_exe;
+
+    #[test]
+    fn keeps_ordinary_paths() {
+        assert_eq!(stable_exe("/Users/x/.local/bin/lyraline"), "/Users/x/.local/bin/lyraline");
+    }
+
+    #[test]
+    fn maps_cellar_to_bin_link() {
+        let root = std::env::temp_dir().join(format!("lyra-cellar-{}", std::process::id()));
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("lyraline"), "").unwrap();
+        let cellar = format!("{}/Cellar/lyraline/0.3.0/bin/lyraline", root.display());
+        assert_eq!(stable_exe(&cellar), format!("{}/bin/lyraline", root.display()));
+        std::fs::remove_dir_all(&root).unwrap();
+        // No link next to the Cellar: keep the real path.
+        assert_eq!(stable_exe("/nowhere/Cellar/lyraline/1/bin/lyraline"), "/nowhere/Cellar/lyraline/1/bin/lyraline");
     }
 }

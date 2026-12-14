@@ -66,6 +66,13 @@ curl -fsSL https://raw.githubusercontent.com/abhilash-asokan/lyraline/main/insta
 
 That downloads a prebuilt binary for macOS (Apple Silicon or Intel) or Linux (x86_64 or ARM), checks its SHA-256, and hooks it into your shell. No Rust needed. Options go after `bash -s --`, for example `… | bash -s -- --theme tokyo-neon`.
 
+**Homebrew** (macOS and Linux):
+
+```sh
+brew install abhilash-asokan/lyraline/lyraline
+echo 'eval "$(lyraline init zsh)"' >> ~/.zshrc
+```
+
 **Prefer to build it yourself?**
 
 ```sh
@@ -375,7 +382,7 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 - [x] Seasonal outfits and in-terminal animations
 - [x] `/lyra`: ask your mascot (Claude API, opt-in)
 - [ ] Bring your own sprite (PNG packs for custom mascots)
-- [ ] Homebrew tap: `brew install lyraline`
+- [x] Prebuilt binaries, a one-line installer and a Homebrew tap
 - [ ] PowerShell support for Windows
 
 Ideas welcome. [Open an issue](https://github.com/abhilash-asokan/lyraline/issues).
