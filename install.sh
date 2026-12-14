@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
-# LyraLine installer: run from a fresh clone.
+# LyraLine installer.
 #
+# Without cloning (downloads a prebuilt binary, no Rust needed):
+#   curl -fsSL https://raw.githubusercontent.com/abhilash-asokan/lyraline/main/install.sh | bash
+#   curl -fsSL …/install.sh | bash -s -- --theme tokyo-neon
+#
+# From a clone (builds from source):
 #   ./install.sh                  build, install, hook into your shell
+#   ./install.sh --prebuilt       download the release binary instead of building
+#   ./install.sh --version v0.3.0 a specific release (implies --prebuilt)
 #   ./install.sh --theme tokyo-neon
 #   ./install.sh --shell bash     hook a different shell than $SHELL
 #   ./install.sh --with-font      also install Terminess Nerd Font (macOS/Homebrew)
@@ -13,7 +20,9 @@
 
 set -euo pipefail
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Piped into bash there is no script file, hence no source tree to build.
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" && pwd)"
+GH_REPO="abhilash-asokan/lyraline"
 PREFIX="${LYRALINE_PREFIX:-$HOME/.local}"
 BIN_DIR="$PREFIX/bin"
 BIN="$BIN_DIR/lyraline"
@@ -26,6 +35,8 @@ with_font=0
 hook=1
 assume_yes=0
 uninstall=0
+prebuilt=0
+release="latest"
 
 pink=$'\033[38;2;255;121;198m'; cyan=$'\033[38;2;139;233;253m'; mint=$'\033[38;2;80;250;123m'
 yellow=$'\033[38;2;241;250;140m'; red=$'\033[38;2;255;85;85m'; dim=$'\033[2m'; bold=$'\033[1m'; reset=$'\033[0m'
@@ -34,6 +45,24 @@ say()  { printf '%s\n' "${pink}${bold}▸${reset} $*"; }
 ok()   { printf '%s\n' "  ${mint}✓${reset} $*"; }
 warn() { printf '%s\n' "  ${yellow}!${reset} $*"; }
 die()  { printf '%s\n' "${red}✗ $*${reset}" >&2; exit 1; }
+usage() {
+  cat <<'EOF'
+LyraLine installer
+
+  install.sh [options]          from a clone: build from source; piped: download a release
+
+  --prebuilt         download the release binary instead of building (no Rust needed)
+  --version TAG      install a specific release, e.g. v0.3.0 (implies --prebuilt)
+  --theme NAME       set the theme (lyraline theme list)
+  --shell SHELL      hook zsh, bash or fish instead of your login shell
+  --with-font        also install Terminess Nerd Font (macOS + Homebrew)
+  --no-hook          install the binary only
+  --yes              don't ask before installing Rust
+  --uninstall        remove the binary and the shell hook (your XP is kept)
+
+Env: LYRALINE_PREFIX (default ~/.local): the binary goes in $LYRALINE_PREFIX/bin.
+EOF
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -43,10 +72,17 @@ while [[ $# -gt 0 ]]; do
     --no-hook)   hook=0; shift ;;
     -y|--yes)    assume_yes=1; shift ;;
     --uninstall) uninstall=1; shift ;;
-    -h|--help)   sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --prebuilt)  prebuilt=1; shift ;;
+    --version)   release="${2:?--version needs a tag like v0.3.0}"; prebuilt=1; shift 2 ;;
+    -h|--help)   usage; exit 0 ;;
     *) die "unknown option: $1 (try --help)" ;;
   esac
 done
+
+# Build from source only inside a LyraLine source tree.
+if [[ $prebuilt -eq 0 ]] && ! grep -qs '^name = "lyraline"' "$REPO_DIR/Cargo.toml"; then
+  prebuilt=1
+fi
 
 case "$shell_name" in
   zsh)  rc="${ZDOTDIR:-$HOME}/.zshrc";             line="eval \"\$('$BIN' init zsh)\"" ;;
@@ -90,6 +126,40 @@ fi
 
 printf '\n%s\n\n' "  ${pink}${bold}LYRA${cyan}//${pink}LINE${reset} ${dim}installer${reset}"
 
+if [[ $prebuilt -eq 1 ]]; then
+# ── 1–2. Download a prebuilt binary ─────────────────────────────────────────
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64)                target="aarch64-apple-darwin" ;;
+  Darwin-x86_64)               target="x86_64-apple-darwin" ;;
+  Linux-x86_64)                target="x86_64-unknown-linux-musl" ;;
+  Linux-aarch64|Linux-arm64)   target="aarch64-unknown-linux-musl" ;;
+  *) die "no prebuilt binary for $(uname -s) $(uname -m). Clone the repo and run ./install.sh to build from source." ;;
+esac
+command -v curl >/dev/null 2>&1 || die "curl is needed to download LyraLine."
+if [[ "$release" == latest ]]; then
+  base="https://github.com/$GH_REPO/releases/latest/download"
+else
+  base="https://github.com/$GH_REPO/releases/download/$release"
+fi
+asset="lyraline-$target.tar.gz"
+say "Downloading $asset ($release)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+curl -fsSL --proto '=https' --tlsv1.2 -o "$work/$asset" "$base/$asset" \
+  || die "download failed: $base/$asset"
+curl -fsSL --proto '=https' --tlsv1.2 -o "$work/$asset.sha256" "$base/$asset.sha256" \
+  || die "download failed: $base/$asset.sha256"
+want="$(awk '{print $1}' "$work/$asset.sha256")"
+if command -v shasum >/dev/null 2>&1; then
+  got="$(shasum -a 256 "$work/$asset" | awk '{print $1}')"
+else
+  got="$(sha256sum "$work/$asset" | awk '{print $1}')"
+fi
+[[ -n "$want" && "$want" == "$got" ]] || die "checksum mismatch for $asset (expected $want, got $got)."
+ok "checksum verified"
+tar -xzf "$work/$asset" -C "$work" lyraline || die "couldn't unpack $asset"
+built="$work/lyraline"
+else
 # ── 1. Rust toolchain ───────────────────────────────────────────────────────
 say "Checking for Rust"
 for d in "$HOME/.cargo/bin" /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin; do
@@ -136,12 +206,14 @@ ok "built target/release/lyraline"
 if git -C "$REPO_DIR" rev-parse --git-dir >/dev/null 2>&1 && [[ -d "$REPO_DIR/.githooks" ]]; then
   git -C "$REPO_DIR" config core.hooksPath .githooks && ok "enabled repo git hooks (.githooks)"
 fi
+built="$REPO_DIR/target/release/lyraline"
+fi
 
 # ── 3. Install the binary ───────────────────────────────────────────────────
 say "Installing to $BIN_DIR"
 mkdir -p "$BIN_DIR"
 # Copy to a temp name and rename, so a running shell never sees a half-written binary.
-cp "$REPO_DIR/target/release/lyraline" "$BIN.new"
+cp "$built" "$BIN.new"
 chmod 755 "$BIN.new"
 mv -f "$BIN.new" "$BIN"
 ok "$("$BIN" --version)"
@@ -165,7 +237,7 @@ if [[ $hook -eq 1 ]]; then
   strip_block "$rc"   # re-running replaces the old block instead of duplicating it
   {
     printf '\n%s\n' "$MARK_BEGIN"
-    printf '%s\n' "# Added by LyraLine's install.sh. Remove with: ./install.sh --uninstall"
+    printf '%s\n' "# Added by LyraLine's install.sh. Remove with: install.sh --uninstall"
     printf '%s\n' "$line"
     printf '%s\n' "$MARK_END"
   } >> "$rc"

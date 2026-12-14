@@ -58,7 +58,15 @@ A single Rust binary. About 4 ms per prompt, and a strict 15 ms budget for git s
 
 <br>
 
-## ▸ Install in 30 seconds
+## ▸ Install in 10 seconds
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/abhilash-asokan/lyraline/main/install.sh | bash
+```
+
+That downloads a prebuilt binary for macOS (Apple Silicon or Intel) or Linux (x86_64 or ARM), checks its SHA-256, and hooks it into your shell. No Rust needed. Options go after `bash -s --`, for example `… | bash -s -- --theme tokyo-neon`.
+
+**Prefer to build it yourself?**
 
 ```sh
 git clone https://github.com/abhilash-asokan/lyraline.git
@@ -73,11 +81,11 @@ Open a new tab. Say hi to Lyra. 👋
 
 <br>
 
-1. Installs Rust with [rustup](https://rustup.rs), if you don't have it. It asks first.
-2. Builds LyraLine and puts the binary in `~/.local/bin/lyraline`.
+1. Piped from `curl`: downloads the latest release for your OS and CPU and verifies its checksum. From a clone: installs Rust with [rustup](https://rustup.rs) if you don't have it (it asks first) and builds from source.
+2. Puts the binary in `~/.local/bin/lyraline`.
 3. Adds one hook to your `.zshrc`, `.bashrc` or `config.fish`, between `# >>> lyraline >>>` markers.
 
-Running it again is safe: it rebuilds and replaces its own hook.
+Running it again is safe: it updates the binary and replaces its own hook.
 
 | Option | What it does |
 |---|---|
@@ -85,6 +93,8 @@ Running it again is safe: it rebuilds and replaces its own hook.
 | `--shell bash` | Hook a shell other than your login shell |
 | `--with-font` | Also install Terminess Nerd Font (macOS + Homebrew) |
 | `--no-hook` | Install the binary only |
+| `--prebuilt` | From a clone, download the release binary instead of building |
+| `--version v0.3.0` | Install a specific release |
 | `--yes` | Don't ask before installing Rust (for scripts and CI) |
 | `--uninstall` | Remove the binary and the hook. Your XP is kept. |
 
@@ -351,7 +361,7 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 
 <details><summary><b>Can I cheat by running <code>ls</code> 500 times?</b></summary><br>Technically, yes. Lyra will know, though. Commits, tests and builds are worth 10–15× more anyway.</details>
 
-<details><summary><b>How do I uninstall?</b></summary><br><code>./install.sh --uninstall</code> removes the binary and the shell hook. Your config and XP stay. Delete <code>~/.config/lyraline</code> and <code>~/.local/share/lyraline</code> for a clean slate.</details>
+<details><summary><b>How do I uninstall?</b></summary><br><code>./install.sh --uninstall</code> (or <code>curl -fsSL https://raw.githubusercontent.com/abhilash-asokan/lyraline/main/install.sh | bash -s -- --uninstall</code>) removes the binary and the shell hook. Your config and XP stay. Delete <code>~/.config/lyraline</code> and <code>~/.local/share/lyraline</code> for a clean slate.</details>
 
 <br>
 
