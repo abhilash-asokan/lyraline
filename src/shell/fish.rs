@@ -21,7 +21,9 @@ end
 
 function fish_right_prompt; end
 
-if status is-interactive
+# Once per terminal window: nested shells inherit the marker and skip it.
+if status is-interactive; and not set -q LYRALINE_SPLASH_SHOWN
+    set -gx LYRALINE_SPLASH_SHOWN 1
     {exe} splash --auto
 end
 "#

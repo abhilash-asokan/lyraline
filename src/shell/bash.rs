@@ -35,7 +35,9 @@ _lyra_precmd() {{
 trap '_lyra_preexec' DEBUG
 PROMPT_COMMAND="_lyra_status=\$?; _lyra_pc=1; ${{PROMPT_COMMAND:+$PROMPT_COMMAND; }}_lyra_precmd"
 
-if [[ $- == *i* ]]; then
+# Once per terminal window: nested shells inherit the marker and skip it.
+if [[ $- == *i* && -z $LYRALINE_SPLASH_SHOWN ]]; then
+  export LYRALINE_SPLASH_SHOWN=1
   {exe} splash --auto
 fi
 "#

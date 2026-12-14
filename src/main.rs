@@ -162,9 +162,14 @@ fn main() {
 
         Cmd::Splash { auto, mood } => {
             let cfg = Config::load();
+            // Auto mode stays out of the way: AI agent shells, dumb terminals, pipes.
+            let env_set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
             if auto
                 && (!cfg.splash.enabled
-                    || std::env::var_os("LYRALINE_NO_SPLASH").is_some()
+                    || env_set("LYRALINE_NO_SPLASH")
+                    || env_set("CLAUDECODE")
+                    || env_set("GEMINI_CLI")
+                    || std::env::var("TERM").is_ok_and(|t| t == "dumb")
                     || !terminal_caps::stdout_is_tty())
             {
                 return;

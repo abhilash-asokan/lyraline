@@ -176,7 +176,9 @@ if [[ $hook -eq 1 ]]; then
     warn "macOS bash reads ~/.bash_profile. Make sure it sources ~/.bashrc."
   fi
   # Other prompt themes fight over PROMPT/PS1.
-  if grep -qsE 'powerlevel10k|starship init|oh-my-posh|ZSH_THEME="[^"]+"' "$rc"; then
+  # Only live config counts: skip commented-out lines and trailing comments.
+  if sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*$//' "$rc" 2>/dev/null \
+       | grep -qE 'powerlevel10k|starship init|oh-my-posh|ZSH_THEME="[^"]+"'; then
     warn "Found another prompt theme in $rc (p10k / starship / oh-my-posh / ZSH_THEME)."
     warn "Disable it (e.g. ZSH_THEME=\"\") so LyraLine's prompt isn't overwritten."
   fi
@@ -190,7 +192,8 @@ if [[ $with_font -eq 1 ]]; then
   else
     warn "Automatic font install needs macOS + Homebrew. Grab it from https://www.nerdfonts.com/font-downloads"
   fi
-elif ! ls "$HOME/Library/Fonts" /Library/Fonts "$HOME/.local/share/fonts" /usr/share/fonts 2>/dev/null | grep -qiE 'nerd|NF[-. ]'; then
+elif ! { ls "$HOME/Library/Fonts" /Library/Fonts "$HOME/.local/share/fonts" /usr/share/fonts 2>/dev/null || true; } \
+       | grep -qiE 'nerd|NF[-. ]'; then   # missing font dirs must not fail the pipe
   warn "No Nerd Font found. Icons need one: re-run with --with-font, or set icons = \"plain\" in ~/.config/lyraline/config.toml"
 fi
 
