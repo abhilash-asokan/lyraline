@@ -56,6 +56,8 @@ pub struct State {
     pub streak_day: String,
     /// Stacks you've built or tested in (rust, swift, salesforce, …).
     pub stacks: std::collections::BTreeSet<String>,
+    /// Day the profile card was last auto-published.
+    pub card_day: String,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]

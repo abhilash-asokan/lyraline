@@ -199,6 +199,7 @@ A failure breaks the combo. Ctrl-C doesn't: stopping something yourself isn't a 
 - **Day streaks**: every day with at least one successful command extends your streak. From 3 days it shows in the prompt (`7d`), the first win of each day pays a bonus, and missing a day starts it over. Your existing history counts.
 - **35 achievements** in bronze ●, silver ◆ and gold ★ unlock as you work, six of them secret until you stumble on them: *Hello, World* (first commit), *Bug Slayer* (turn failing tests green), *Night Owl* (push between midnight and 4 am), *Living Dangerously* (force-push), *Marathon* (a 10-minute command), *Godlike* (25x combo), *On a Roll* (a 7-day streak, then 30 and 100), *Commit Legend* (1,000 commits), stack ones like *Cloud Deploy* (a Salesforce deploy), *Apple Orchard* (an Xcode build) and *Polyglot* (three stacks), level milestones and more. `/achievements` lists them, locked ones included.
 - **A daily quest**: one goal a day (*commit 3 times*, *reach a 25x combo*, …) for bonus XP. `/quest` shows your progress, and today's quest is on the splash.
+- **Profile card**: `lyraline card` draws an SVG of Lyra and your stats for your GitHub profile README. `lyraline card --publish` commits it to your profile repo (`you/you`) with the GitHub CLI, and `[card] auto = true` refreshes it once a day.
 - **Weekly recap**: `/recap` sums up your last 7 days, and `lyraline recap --png recap.png` turns it into a shareable card. It shows on the splash on Mondays.
 - **Sidekicks**: Lyra brings a companion: **Byte** the sarcastic cyber-cat, **Pixel** or **Kit**. Pick one with `/companion pixel`, or `/companion none`.
 - **Moods on demand**: `/mood hyped` forces a mood for an hour, `/mood auto` hands control back.
@@ -320,6 +321,10 @@ every_min = 20                # minutes between ambient ones
 [terminal]
 sync = true                   # re-theme terminal configs when the theme changes
 
+[card]
+repo = ""                     # where --publish commits it; empty = your profile repo
+auto = false                  # re-publish once a day (needs gh, signed in)
+
 [ai]
 enabled = false               # /lyra: opt-in, sends your question to the Claude API
 model = "claude-opus-5-5"
@@ -346,6 +351,7 @@ min_duration_s = 10
 | `/doctor` or `lyraline doctor` | Check the hook, font, terminal, speed and config, and say how to fix what's off |
 | `/reload` | Reload LyraLine in this shell after an update |
 | `lyraline recap [--png FILE]` | Your week, in the terminal or as a card |
+| `lyraline card [--out FILE] [--publish [--repo owner/name]]` | SVG stats card for your GitHub profile |
 | `lyraline animate [levelup\|achievement\|quest\|star\|walk\|wave\|eq\|all]` | Play the animations |
 | `lyraline theme new <name> --primary C --secondary C [--accent C]` | Generate a theme from your colours |
 | `lyraline splash [--mood hyped]` | Show the startup screen |
@@ -367,7 +373,7 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 
 <details><summary><b>Will this slow down my shell?</b></summary><br>No. The prompt costs a few milliseconds, and git is capped at 15 ms with a cached fallback. The splash runs once, when a shell opens. Turn it off with <code>[splash] enabled = false</code>.</details>
 
-<details><summary><b>Does it track me or send anything anywhere?</b></summary><br>No. Your XP, achievements and quests live in <code>~/.local/share/lyraline/state.json</code> on your machine. The only network call is <code>/lyra</code>, which is off until you set <code>[ai] enabled = true</code>; it then sends your question, anything you pipe into it, and your last command and its exit code to the Claude API, using <code>ANTHROPIC_API_KEY</code> or your <code>ant auth login</code> session.</details>
+<details><summary><b>Does it track me or send anything anywhere?</b></summary><br>No. Your XP, achievements and quests live in <code>~/.local/share/lyraline/state.json</code> on your machine. Two things talk to the network, and both are off until you turn them on. <code>lyraline card --publish</code> (or <code>[card] auto</code>) commits your stats card to a GitHub repo of yours through the GitHub CLI. <code>/lyra</code> is off until you set <code>[ai] enabled = true</code>; it then sends your question, anything you pipe into it, and your last command and its exit code to the Claude API, using <code>ANTHROPIC_API_KEY</code> or your <code>ant auth login</code> session.</details>
 
 <details><summary><b>Can I cheat by running <code>ls</code> 500 times?</b></summary><br>Technically, yes. Lyra will know, though. Commits, tests and builds are worth 10–15× more anyway.</details>
 

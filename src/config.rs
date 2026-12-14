@@ -146,6 +146,15 @@ impl Default for TerminalCfg {
     }
 }
 
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct CardCfg {
+    /// Where `lyraline card --publish` commits the card; empty = your profile repo.
+    pub repo: String,
+    /// Re-publish the card once a day, in the background.
+    pub auto: bool,
+}
+
 #[derive(Deserialize, Serialize, Clone, Debug)]
 #[serde(default)]
 pub struct AiCfg {
@@ -221,6 +230,7 @@ pub struct Config {
     pub animations: AnimCfg,
     pub terminal: TerminalCfg,
     pub ai: AiCfg,
+    pub card: CardCfg,
 }
 
 impl Default for Config {
@@ -235,6 +245,7 @@ impl Default for Config {
             animations: AnimCfg::default(),
             terminal: TerminalCfg::default(),
             ai: AiCfg::default(),
+            card: CardCfg::default(),
         }
     }
 }

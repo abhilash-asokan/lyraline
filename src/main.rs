@@ -1,6 +1,7 @@
 mod ai;
 mod anim;
 mod background;
+mod card;
 mod color;
 mod commands;
 mod companion;
@@ -110,6 +111,20 @@ enum Cmd {
     Commands,
     /// Check the install (shell hook, font, terminal, speed) and say how to fix problems (also `/doctor`)
     Doctor,
+    /// An SVG card of your stats for your GitHub profile README
+    Card {
+        /// Where to write it (default: ./lyraline-card.svg)
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Commit it to your GitHub profile repo with `gh` (or --repo)
+        #[arg(long)]
+        publish: bool,
+        /// owner/name to publish to (default: [card] repo, else your profile repo)
+        #[arg(long)]
+        repo: Option<String>,
+        #[arg(long, hide = true)]
+        quiet: bool,
+    },
     /// Play the animations: levelup, achievement, quest, star, walk, wave, eq, all
     Animate { what: Option<String> },
     /// Pick a theme interactively (also `/theme`), or list / show / set one
@@ -170,6 +185,23 @@ fn parse_mood(s: &Option<String>) -> Option<Mood> {
 
 fn current_mood(state: &State, now: i64) -> Mood {
     rpg::mood(state, time::local(now).hour, now)
+}
+
+/// `[card] auto`: once a day, re-publish the profile card in the background.
+fn auto_publish_card(cfg: &Config, state: &mut State, today: &str) {
+    if !cfg.card.auto || state.card_day == today {
+        return;
+    }
+    state.card_day = today.to_string();
+    state.save();
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe)
+            .args(["card", "--publish", "--quiet"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+    }
 }
 
 fn play_sound(cfg: &Config, status: i32, duration_ms: u64, o: &Outcome) {
@@ -265,6 +297,7 @@ fn main() {
                     state.save();
                 }
                 play_sound(&cfg, status, duration_ms, &o);
+                auto_publish_card(&cfg, &mut state, &today);
                 Some(o)
             } else {
                 None
@@ -498,6 +531,32 @@ fn main() {
         Cmd::Config { path } => commands::config(!path),
         Cmd::Commands => commands::list_commands(&Config::load()),
         Cmd::Doctor => std::process::exit(doctor::run(&Config::load())),
+        Cmd::Card { out, publish, repo, quiet } => {
+            let cfg = Config::load();
+            let today = time::local(now).date_key();
+            let svg = card::svg(&cfg, &cfg.theme(), &State::load(), &today);
+            if publish {
+                let repo = repo.or_else(|| Some(cfg.card.repo.clone()).filter(|r| !r.is_empty()));
+                match card::publish(&svg, repo.as_deref()) {
+                    Ok(r) if !quiet => {
+                        println!("✓ card is in github.com/{r}/blob/HEAD/{}", card::FILE);
+                        println!("  Add it to that repo's README.md:\n\n    ![LyraLine card](./{})\n", card::FILE);
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        eprintln!("lyraline: {e}");
+                        std::process::exit(1);
+                    }
+                }
+            } else {
+                let path = out.unwrap_or_else(|| PathBuf::from(card::FILE));
+                if let Err(e) = std::fs::write(&path, svg) {
+                    eprintln!("lyraline: couldn't write {}: {e}", path.display());
+                    std::process::exit(1);
+                }
+                println!("wrote {}  (publish it with: lyraline card --publish)", path.display());
+            }
+        }
         Cmd::Animate { what } => commands::animate(&Config::load(), what),
 
         Cmd::GitRefresh { dir } => {
