@@ -223,15 +223,31 @@ pub fn achievements(cfg: &Config) {
     let theme = cfg.theme();
     let p = &theme.colors;
     let s = State::load();
-    let got = ACHIEVEMENTS.iter().filter(|a| s.achievements.contains_key(a.id)).count();
-    println!("\n  {}{BOLD}Achievements{RESET}  {}{got}/{} unlocked{RESET}\n", p.primary.fg(), p.muted.fg(), ACHIEVEMENTS.len());
+    let has = |a: &game::Achievement| s.achievements.contains_key(a.id);
+    let got = ACHIEVEMENTS.iter().filter(|a| has(a)).count();
+    let tiers: Vec<String> = game::Tier::ALL
+        .iter()
+        .map(|t| {
+            let n = ACHIEVEMENTS.iter().filter(|a| a.tier == *t && has(a)).count();
+            format!("{}{} {n}{RESET}", t.color().fg(), t.glyph())
+        })
+        .collect();
+    println!(
+        "\n  {}{BOLD}Achievements{RESET}  {}{got}/{} unlocked{RESET}   {}\n",
+        p.primary.fg(),
+        p.muted.fg(),
+        ACHIEVEMENTS.len(),
+        tiers.join("  ")
+    );
+    let mut hidden = 0;
     for a in ACHIEVEMENTS {
         match s.achievements.get(a.id) {
             Some(at) => {
                 let d = time::local(*at);
                 println!(
-                    "  {}★{RESET} {}{BOLD}{:<20}{RESET}{}{:<42}{RESET}{}{}{RESET}",
-                    p.accent.fg(),
+                    "  {}{}{RESET} {}{BOLD}{:<20}{RESET}{}{:<42}{RESET}{}{}{RESET}",
+                    a.tier.color().fg(),
+                    a.tier.glyph(),
                     p.text.fg(),
                     a.name,
                     p.text.fg(),
@@ -240,10 +256,15 @@ pub fn achievements(cfg: &Config) {
                     d.date_key()
                 );
             }
-            None => println!("  {}☆ {:<20}{}{RESET}", p.muted.fg(), a.name, a.desc),
+            None if a.secret => hidden += 1,
+            None => println!("  {}{} {:<20}{}{RESET}", p.muted.fg(), a.tier.glyph(), a.name, a.desc),
         }
     }
-    println!();
+    if hidden > 0 {
+        println!("  {}? {:<20}{hidden} secret achievement{} left to find{RESET}", p.muted.fg(), "???", if hidden == 1 { "" } else { "s" });
+    }
+    let legend: Vec<String> = game::Tier::ALL.iter().map(|t| format!("{} {}", t.glyph(), t.name())).collect();
+    println!("\n  {}{}{RESET}\n", p.muted.fg(), legend.join("   "));
 }
 
 pub fn quest_line(s: &State, now: i64, t: &Theme) -> String {

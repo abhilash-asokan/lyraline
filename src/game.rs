@@ -1,41 +1,98 @@
 //! The game layer on top of the XP system: achievements, daily quests and
 //! Lyra's reactions to particular commands.
 
+use crate::color::Rgb;
 use crate::rpg::{Day, Kind, Moment, State};
 
 /// Bonus XP for finishing the daily quest.
 pub const QUEST_XP: u32 = 50;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier {
+    Bronze,
+    Silver,
+    Gold,
+}
+
+impl Tier {
+    pub const ALL: [Tier; 3] = [Tier::Bronze, Tier::Silver, Tier::Gold];
+
+    /// Distinct glyphs, so tiers still read without colour.
+    pub fn glyph(self) -> &'static str {
+        match self {
+            Tier::Bronze => "●",
+            Tier::Silver => "◆",
+            Tier::Gold => "★",
+        }
+    }
+
+    pub fn color(self) -> Rgb {
+        match self {
+            Tier::Bronze => Rgb(205, 127, 50),
+            Tier::Silver => Rgb(200, 206, 220),
+            Tier::Gold => Rgb(255, 211, 25),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tier::Bronze => "bronze",
+            Tier::Silver => "silver",
+            Tier::Gold => "gold",
+        }
+    }
+}
+
 pub struct Achievement {
     pub id: &'static str,
     pub name: &'static str,
     pub desc: &'static str,
+    pub tier: Tier,
+    /// Hidden as ??? until unlocked.
+    pub secret: bool,
 }
 
-const fn a(id: &'static str, name: &'static str, desc: &'static str) -> Achievement {
-    Achievement { id, name, desc }
+const fn a(id: &'static str, name: &'static str, desc: &'static str, tier: Tier) -> Achievement {
+    Achievement { id, name, desc, tier, secret: false }
 }
+
+const fn secret(id: &'static str, name: &'static str, desc: &'static str) -> Achievement {
+    Achievement { id, name, desc, tier: Tier::Bronze, secret: true }
+}
+
+use Tier::{Bronze, Gold, Silver};
 
 pub const ACHIEVEMENTS: &[Achievement] = &[
-    a("hello-world", "Hello, World", "Make your first commit"),
-    a("first-push", "Ship It", "Push for the first time"),
-    a("bug-slayer", "Bug Slayer", "Make a failing test run pass"),
-    a("exterminator", "Exterminator", "Turn red tests green 10 times"),
-    a("night-owl", "Night Owl", "Push between midnight and 4 am"),
-    a("early-bird", "Early Bird", "Commit before 7 am"),
-    a("weekend-warrior", "Weekend Warrior", "Commit on a weekend"),
-    a("combo-25", "Godlike", "Reach a 25x combo"),
-    a("clean-100", "Clean Hundred", "100 successful commands in a row"),
-    a("marathon", "Marathon", "Finish a command that ran over 10 minutes"),
-    a("living-dangerously", "Living Dangerously", "Force-push"),
-    a("centurion", "Centurion", "Make 100 commits"),
-    a("quest-7", "Questline", "Finish 7 daily quests"),
-    a("streak-7", "On a Roll", "Code 7 days in a row"),
-    a("streak-30", "Habit Forming", "Code 30 days in a row"),
-    a("streak-100", "Unbreakable", "Code 100 days in a row"),
-    a("level-5", "Apprentice", "Reach level 5"),
-    a("level-10", "Adept", "Reach level 10"),
-    a("level-25", "Archmage", "Reach level 25"),
+    a("hello-world", "Hello, World", "Make your first commit", Bronze),
+    a("first-push", "Ship It", "Push for the first time", Bronze),
+    a("bug-slayer", "Bug Slayer", "Make a failing test run pass", Bronze),
+    a("exterminator", "Exterminator", "Turn red tests green 10 times", Silver),
+    a("night-owl", "Night Owl", "Push between midnight and 4 am", Bronze),
+    a("early-bird", "Early Bird", "Commit before 7 am", Bronze),
+    a("weekend-warrior", "Weekend Warrior", "Commit on a weekend", Bronze),
+    a("merge-day", "Merge Day", "Merge or rebase a branch", Bronze),
+    a("combo-25", "Godlike", "Reach a 25x combo", Silver),
+    a("combo-50", "Legendary", "Reach a 50x combo", Silver),
+    a("clean-100", "Clean Hundred", "100 successful commands in a row", Gold),
+    a("marathon", "Marathon", "Finish a command that ran over 10 minutes", Silver),
+    a("living-dangerously", "Living Dangerously", "Force-push", Bronze),
+    a("centurion", "Centurion", "Make 100 commits", Silver),
+    a("commit-legend", "Commit Legend", "Make 1,000 commits", Gold),
+    a("frequent-flyer", "Frequent Flyer", "Push 50 times", Silver),
+    a("test-pilot", "Test Pilot", "Run your tests 100 times", Silver),
+    a("quest-7", "Questline", "Finish 7 daily quests", Silver),
+    a("streak-7", "On a Roll", "Code 7 days in a row", Bronze),
+    a("streak-30", "Habit Forming", "Code 30 days in a row", Silver),
+    a("streak-100", "Unbreakable", "Code 100 days in a row", Gold),
+    a("level-5", "Apprentice", "Reach level 5", Bronze),
+    a("level-10", "Adept", "Reach level 10", Silver),
+    a("level-25", "Archmage", "Reach level 25", Gold),
+    secret("escape-artist", "Escape Artist", "Make it out of Vim"),
+    secret("great-power", "With Great Power", "Run something with sudo"),
+    secret("fearless", "Fearless", "rm -rf, and it worked"),
+    secret("time-traveler", "Time Traveler", "git reflog or git reset --hard"),
+    secret("friday-deploy", "Friday Deploy", "Push on a Friday after 4 pm"),
+    secret("did-you-mean", "Did You Mean…", "Type a command that doesn't exist"),
 ];
 
 pub fn achievement(id: &str) -> Option<&'static Achievement> {
@@ -49,11 +106,14 @@ fn is_force_push(cmd: &str) -> bool {
         && t.iter().any(|w| matches!(*w, "-f" | "--force" | "--force-with-lease") || w.starts_with("--force"))
 }
 
-/// Achievements this command earns that the state doesn't have yet.
-pub fn newly_unlocked(s: &State, m: &Moment, kind: Kind, fixed: bool) -> Vec<&'static str> {
+/// Every achievement with whether this command (or the state) meets it.
+fn table(s: &State, m: &Moment, kind: Kind, fixed: bool) -> Vec<(&'static str, bool)> {
     let ok = m.status == 0;
     let weekend = m.wday == 0 || m.wday == 6;
-    let checks: [(&str, bool); 19] = [
+    let w: Vec<&str> = m.cmd.split_whitespace().collect();
+    let first = w.first().copied().unwrap_or("");
+    let git = |sub: &str| first == "git" && w.get(1) == Some(&sub);
+    vec![
         ("hello-world", s.commits >= 1),
         ("first-push", s.pushes >= 1),
         ("bug-slayer", fixed),
@@ -61,11 +121,16 @@ pub fn newly_unlocked(s: &State, m: &Moment, kind: Kind, fixed: bool) -> Vec<&'s
         ("night-owl", ok && kind == Kind::Push && m.hour < 4),
         ("early-bird", ok && kind == Kind::Commit && (4..7).contains(&m.hour)),
         ("weekend-warrior", ok && kind == Kind::Commit && weekend),
+        ("merge-day", ok && (git("merge") || git("rebase")) && !w.contains(&"--abort")),
         ("combo-25", s.combo >= 25),
+        ("combo-50", s.combo >= 50),
         ("clean-100", s.combo >= 100),
         ("marathon", ok && m.duration_ms >= 10 * 60 * 1000),
         ("living-dangerously", ok && is_force_push(m.cmd)),
         ("centurion", s.commits >= 100),
+        ("commit-legend", s.commits >= 1000),
+        ("frequent-flyer", s.pushes >= 50),
+        ("test-pilot", s.tests >= 100),
         ("quest-7", s.quests_done >= 7),
         ("streak-7", s.streak >= 7),
         ("streak-30", s.streak >= 30),
@@ -73,11 +138,21 @@ pub fn newly_unlocked(s: &State, m: &Moment, kind: Kind, fixed: bool) -> Vec<&'s
         ("level-5", s.level() >= 5),
         ("level-10", s.level() >= 10),
         ("level-25", s.level() >= 25),
-    ];
-    checks
-        .iter()
+        ("escape-artist", ok && matches!(first, "vim" | "nvim" | "vi")),
+        ("great-power", ok && first == "sudo"),
+        ("fearless", ok && first == "rm" && w.iter().any(|f| matches!(*f, "-rf" | "-fr" | "-Rf" | "-fR"))),
+        ("time-traveler", ok && (git("reflog") || (git("reset") && w.contains(&"--hard")))),
+        ("friday-deploy", ok && kind == Kind::Push && m.wday == 5 && m.hour >= 16),
+        ("did-you-mean", m.status == 127),
+    ]
+}
+
+/// Achievements this command earns that the state doesn't have yet.
+pub fn newly_unlocked(s: &State, m: &Moment, kind: Kind, fixed: bool) -> Vec<&'static str> {
+    table(s, m, kind, fixed)
+        .into_iter()
         .filter(|(id, hit)| *hit && !s.achievements.contains_key(*id))
-        .map(|(id, _)| *id)
+        .map(|(id, _)| id)
         .collect()
 }
 
@@ -274,14 +349,32 @@ mod tests {
     }
 
     #[test]
-    fn every_achievement_is_checked() {
+    fn every_achievement_is_checked_exactly_once() {
         let s = State::default();
         let m = moment(0, "ls", 12, 2);
-        // newly_unlocked's table must name every achievement exactly once.
-        let ids: Vec<&str> = ACHIEVEMENTS.iter().map(|a| a.id).collect();
-        for id in newly_unlocked(&s, &m, Kind::Other, false) {
-            assert!(ids.contains(&id));
-        }
-        assert_eq!(ids.len(), 19);
+        let mut checked: Vec<&str> = table(&s, &m, Kind::Other, false).iter().map(|(id, _)| *id).collect();
+        let mut ids: Vec<&str> = ACHIEVEMENTS.iter().map(|a| a.id).collect();
+        checked.sort_unstable();
+        ids.sort_unstable();
+        assert_eq!(checked, ids);
+        assert_eq!(ids.len(), 30);
+    }
+
+    #[test]
+    fn secret_achievements() {
+        let s = State::default();
+        let got = |cmd: &str, status: i32, hour: u32, wday: u32, kind: Kind| {
+            newly_unlocked(&s, &moment(status, cmd, hour, wday), kind, false)
+        };
+        assert!(got("nvim src/main.rs", 0, 12, 2, Kind::Other).contains(&"escape-artist"));
+        assert!(got("sudo make install", 0, 12, 2, Kind::Other).contains(&"great-power"));
+        assert!(got("rm -rf target", 0, 12, 2, Kind::Other).contains(&"fearless"));
+        assert!(!got("rm -r target", 0, 12, 2, Kind::Other).contains(&"fearless"));
+        assert!(got("git reset --hard HEAD~1", 0, 12, 2, Kind::Other).contains(&"time-traveler"));
+        assert!(got("git push", 0, 17, 5, Kind::Push).contains(&"friday-deploy"));
+        assert!(!got("git push", 0, 15, 5, Kind::Push).contains(&"friday-deploy"));
+        assert!(got("gti status", 127, 12, 2, Kind::Other).contains(&"did-you-mean"));
+        assert!(got("git rebase main", 0, 12, 2, Kind::Other).contains(&"merge-day"));
+        assert!(!got("git rebase --abort", 0, 12, 2, Kind::Other).contains(&"merge-day"));
     }
 }

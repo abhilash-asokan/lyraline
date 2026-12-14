@@ -297,8 +297,10 @@ pub fn render(
             out += &sh.wrap(&format!("{BOLD}{}", p.accent.fg()));
             out += &sh.text(&format!("{0} LEVEL UP! → LV{l} {0} ", ic.star));
         } else if let Some(a) = o.unlocked.first().and_then(|id| crate::game::achievement(id)) {
-            out += &sh.wrap(&format!("{BOLD}{}", p.accent.fg()));
-            out += &sh.text(&format!("{} UNLOCKED: {} ", if ic.nerd { "\u{f091}" } else { "*" }, a.name));
+            out += &sh.wrap(&format!("{BOLD}{}", a.tier.color().fg()));
+            let icon = if ic.nerd { "\u{f091}" } else { a.tier.glyph() };
+            let what = if a.secret { "SECRET UNLOCKED" } else { "UNLOCKED" };
+            out += &sh.text(&format!("{icon} {what}: {} ", a.name));
         } else if let Some(q) = &o.quest_done {
             out += &sh.wrap(&format!("{BOLD}{}", p.success.fg()));
             out += &sh.text(&format!("QUEST CLEAR! {q} (+{}xp) ", crate::game::QUEST_XP));
