@@ -187,7 +187,12 @@ pub fn render(
     segs.push(Seg {
         bg: mbg,
         fg: mfg,
-        text: format!(" {} LV{} {} ", mood.kaomoji(), state.level(), xp_bar(frac, 5, '▰', '▱')),
+        text: format!(
+            " {} LV{} {} ",
+            outcome.and_then(|o| o.reaction.as_ref()).map(|r| r.face).unwrap_or(mood.kaomoji()),
+            state.level(),
+            xp_bar(frac, 5, '▰', '▱')
+        ),
         bold: true,
     });
 
@@ -281,9 +286,18 @@ pub fn render(
         if let Some(l) = o.level_up {
             out += &sh.wrap(&format!("{BOLD}{}", p.accent.fg()));
             out += &sh.text(&format!("{0} LEVEL UP! → LV{l} {0} ", ic.star));
+        } else if let Some(a) = o.unlocked.first().and_then(|id| crate::game::achievement(id)) {
+            out += &sh.wrap(&format!("{BOLD}{}", p.accent.fg()));
+            out += &sh.text(&format!("{} UNLOCKED: {} ", if ic.nerd { "\u{f091}" } else { "*" }, a.name));
+        } else if let Some(q) = &o.quest_done {
+            out += &sh.wrap(&format!("{BOLD}{}", p.success.fg()));
+            out += &sh.text(&format!("QUEST CLEAR! {q} (+{}xp) ", crate::game::QUEST_XP));
         } else if o.failed && o.kind == rpg::Kind::Test {
             out += &sh.wrap(&format!("{BOLD}{}", p.danger.fg()));
             out += "CRITICAL HIT! tests failed ";
+        } else if let Some(r) = &o.reaction {
+            out += &sh.wrap(&format!("{}", p.secondary.fg()));
+            out += &sh.text(&format!("“{}” ", r.line));
         } else if let Some(n) = o.combo_broken {
             out += &sh.wrap(&p.danger.fg());
             out += &sh.text(&format!("combo broken ({n}x) "));
@@ -291,7 +305,7 @@ pub fn render(
             out += &sh.wrap(&format!("{BOLD}{}", p.accent.fg()));
             out += &sh.text(&format!("{}{}x {} ", ic.fire, o.combo, label));
         }
-        if o.xp > 0 && o.level_up.is_none() {
+        if o.xp > 0 && o.level_up.is_none() && o.quest_done.is_none() {
             let tag = o.kind.label();
             out += &sh.wrap(&format!("{RESET}{}", p.success.fg()));
             out += &sh.text(&if tag.is_empty() { format!("+{}xp ", o.xp) } else { format!("+{}xp {tag} ", o.xp) });

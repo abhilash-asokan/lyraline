@@ -262,6 +262,84 @@ pub fn write(term: Terminal, t: &Theme) -> std::io::Result<Vec<PathBuf>> {
     Ok(written)
 }
 
+const ALL: [Terminal; 5] = [Terminal::Ghostty, Terminal::Wezterm, Terminal::Kitty, Terminal::Iterm2, Terminal::Warp];
+
+/// Whether LyraLine wrote a config for `term` before (for any theme).
+fn was_set_up(term: Terminal, t: &Theme) -> bool {
+    match term {
+        Terminal::Warp => std::fs::read_dir(home_dir().join(".warp/themes"))
+            .map(|rd| {
+                rd.flatten().any(|e| {
+                    let n = e.file_name().to_string_lossy().into_owned();
+                    n.starts_with("lyraline-") && n.ends_with(".yaml")
+                })
+            })
+            .unwrap_or(false),
+        _ => target(term, t).exists(),
+    }
+}
+
+/// Point Warp at the new theme, but only if a LyraLine theme is the one in use.
+#[cfg(target_os = "macos")]
+fn switch_warp(t: &Theme) -> bool {
+    use std::process::Command;
+    const DOMAIN: &str = "dev.warp.Warp-Stable";
+    let read = |key: &str| -> Option<serde_json::Value> {
+        let o = Command::new("defaults").args(["read", DOMAIN, key]).output().ok()?;
+        serde_json::from_slice(&o.stdout).ok()
+    };
+    let ours = |v: &serde_json::Value| v["Custom"]["path"].as_str().is_some_and(|p| p.contains("/lyraline-"));
+    let custom = serde_json::json!({"Custom": {
+        "name": format!("LyraLine {}", t.name),
+        "path": target(Terminal::Warp, t).display().to_string(),
+    }});
+    let write = |key: &str, v: &serde_json::Value| {
+        Command::new("defaults").args(["write", DOMAIN, key, "-string", &v.to_string()]).status().is_ok_and(|s| s.success())
+    };
+    let mut changed = false;
+    if read("Theme").is_some_and(|v| ours(&v)) {
+        changed |= write("Theme", &custom);
+    }
+    if let Some(mut sel) = read("SelectedSystemThemes") {
+        if ours(&sel["dark"]) {
+            sel["dark"] = custom.clone();
+            changed |= write("SelectedSystemThemes", &sel);
+        }
+    }
+    changed
+}
+
+#[cfg(not(target_os = "macos"))]
+fn switch_warp(_: &Theme) -> bool {
+    false
+}
+
+/// Re-theme every terminal config LyraLine wrote before. Returns a line per
+/// terminal that changed.
+pub fn sync(t: &Theme) -> Vec<String> {
+    let mut done = Vec::new();
+    for term in ALL {
+        if !was_set_up(term, t) || write(term, t).is_err() {
+            continue;
+        }
+        let how = match term {
+            Terminal::Ghostty => "Ghostty: reload its config (cmd+shift+,)",
+            Terminal::Kitty => "Kitty: reload its config (ctrl+shift+F5)",
+            Terminal::Wezterm => "WezTerm: picks it up automatically",
+            Terminal::Iterm2 => "iTerm2: the LyraLine profile updates automatically",
+            Terminal::Warp => {
+                if switch_warp(t) {
+                    "Warp: restart Warp to see the new colours and wallpaper"
+                } else {
+                    "Warp: pick it in Settings → Appearance → Themes"
+                }
+            }
+        };
+        done.push(how.to_string());
+    }
+    done
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

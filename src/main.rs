@@ -1,11 +1,16 @@
+mod ai;
+mod anim;
 mod background;
 mod color;
+mod commands;
+mod companion;
 mod config;
+mod game;
 mod graphics;
 mod logo;
-#[cfg(unix)]
 mod picker;
 mod prompt;
+mod recap;
 mod rpg;
 mod segments;
 mod shell;
@@ -13,6 +18,7 @@ mod splash;
 mod sprites;
 mod terminal_caps;
 mod terminals;
+mod themegen;
 mod time;
 
 use clap::{Parser, Subcommand};
@@ -69,7 +75,40 @@ enum Cmd {
         /// Write <mood>.png for each mood plus an animated moods.gif into this folder
         #[arg(long, value_name = "DIR")]
         export: Option<PathBuf>,
+        /// Outfit: none, santa, witch, party, sakura (default: today's)
+        #[arg(long)]
+        outfit: Option<String>,
     },
+    /// Set Lyra's mood for an hour (also `/mood`); `auto` goes back to normal
+    Mood { name: Option<String> },
+    /// Pick Lyra's sidekick: byte, pixel, kit or none (also `/companion`)
+    Companion { name: Option<String> },
+    /// Trophies, unlocked and locked (also `/achievements`)
+    Achievements,
+    /// Today's quest and your progress (also `/quest`)
+    Quest,
+    /// Your last 7 days (also `/recap`)
+    Recap {
+        /// Write a shareable 1200×630 PNG card instead
+        #[arg(long, value_name = "FILE")]
+        png: Option<PathBuf>,
+    },
+    /// Ask Lyra a question via the Claude API (also `/lyra`; opt-in, see [ai] in the config).
+    /// Pipe output in: `cargo build 2>&1 | lyraline ask why`
+    Ask {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        question: Vec<String>,
+    },
+    /// Open the config in $EDITOR (also `/config`)
+    Config {
+        /// Only print the config file's path
+        #[arg(long)]
+        path: bool,
+    },
+    /// List the slash commands (also `/help`)
+    Commands,
+    /// Play the animations: levelup, achievement, quest, star, walk, wave, eq, all
+    Animate { what: Option<String> },
     /// Pick a theme interactively (also `/theme`), or list / show / set one
     Theme {
         #[command(subcommand)]
@@ -105,6 +144,16 @@ enum ThemeCmd {
     List,
     Show { name: String },
     Set { name: String },
+    /// Make a theme from two or three colours
+    New {
+        name: String,
+        #[arg(long)]
+        primary: Option<String>,
+        #[arg(long)]
+        secondary: Option<String>,
+        #[arg(long)]
+        accent: Option<String>,
+    },
 }
 
 fn parse_mood(s: &Option<String>) -> Option<Mood> {
@@ -145,24 +194,45 @@ fn play_sound(cfg: &Config, status: i32, duration_ms: u64, o: &Outcome) {
     let _ = sound;
 }
 
-fn set_theme(name: &str) {
-    if !Theme::list().iter().any(|(n, _, _)| n == name) {
-        eprintln!("lyraline: no theme named '{name}'. Try: lyraline theme list");
-        std::process::exit(2);
+/// Celebrate what just happened (or, now and then, play an ambient scene).
+/// Returns whether anything was drawn.
+fn animate_outcome(cfg: &Config, theme: &Theme, state: &mut State, o: &Outcome, status: i32, now: i64) -> bool {
+    if !cfg.animations.enabled || o.neutral || !terminal_caps::may_animate() {
+        return false;
     }
-    if let Err(e) = Config::set_value("theme", toml::Value::String(name.to_string())) {
-        eprintln!("lyraline: could not write {}: {e}", Config::path().display());
-        std::process::exit(1);
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(now as u64);
+    let mut events = Vec::new();
+    if let Some(l) = o.level_up {
+        events.push(anim::Event::LevelUp(l));
     }
-    let t = Theme::load(name);
-    println!("{}✓{RESET} Theme set to {}{BOLD}{name}{RESET}. Your next prompt uses it.", t.colors.success.fg(), t.colors.primary.fg());
-    if std::env::var("LYRALINE_THEME").is_ok_and(|v| !v.is_empty() && v != name) {
-        println!("  {}Note: LYRALINE_THEME is set in this shell and still wins here.{RESET}", t.colors.muted.fg());
+    for id in &o.unlocked {
+        if let Some(a) = game::achievement(id) {
+            events.push(anim::Event::Achievement { name: a.name.into(), desc: a.desc.into() });
+        }
     }
-    println!(
-        "  {}Terminal colours and wallpaper: lyraline setup-terminal <ghostty|wezterm|kitty|iterm2|warp> --write{RESET}",
-        t.colors.muted.fg()
-    );
+    if let Some(q) = &o.quest_done {
+        events.push(anim::Event::Quest(q.clone()));
+    }
+    let due = now - state.last_anim_at >= cfg.animations.every_min as i64 * 60;
+    if events.is_empty() && cfg.animations.ambient && status == 0 && due && seed % 4 == 0 {
+        events.push(anim::Event::Ambient(seed >> 8));
+    }
+    if events.is_empty() {
+        return false;
+    }
+    let buddy = companion::find(&cfg.mascot.companion);
+    let mut played = false;
+    for (i, ev) in events.iter().enumerate() {
+        played |= anim::play(ev, theme, buddy, seed.wrapping_add(i as u64 * 7919)).is_ok();
+    }
+    if played {
+        state.last_anim_at = now;
+        state.save();
+    }
+    played
 }
 
 fn main() {
@@ -173,11 +243,21 @@ fn main() {
         Cmd::Init { shell } => print!("{}", shell.init_script()),
 
         Cmd::Prompt { shell, status, duration_ms, jobs, ran, cmd } => {
-            let cfg = Config::load();
+            let mut cfg = Config::load();
             let theme = cfg.theme();
             let mut state = State::load();
             let outcome = if ran {
-                let o = state.record(status, &cmd, now, &time::local(now).date_key());
+                let lt = time::local(now);
+                let today = lt.date_key();
+                let o = state.record_moment(&rpg::Moment {
+                    status,
+                    cmd: &cmd,
+                    now,
+                    today: &today,
+                    hour: lt.hour,
+                    wday: lt.wday,
+                    duration_ms,
+                });
                 if !o.neutral {
                     state.save();
                 }
@@ -186,6 +266,12 @@ fn main() {
             } else {
                 None
             };
+            if let Some(o) = &outcome {
+                if animate_outcome(&cfg, &theme, &mut state, o, status, now) {
+                    // The animation already opened a fresh line.
+                    cfg.prompt.add_newline = false;
+                }
+            }
             let cwd = std::env::current_dir()
                 .or_else(|_| std::env::var("PWD").map(PathBuf::from))
                 .unwrap_or_else(|_| PathBuf::from("/"));
@@ -215,9 +301,10 @@ fn main() {
             splash::print(&cfg, &cfg.theme(), &state, mood, now);
         }
 
-        Cmd::Mascot { mood, size, export } => {
+        Cmd::Mascot { mood, size, export, outfit } => {
             let cfg = Config::load();
             let theme = cfg.theme();
+            let look = commands::outfit_arg(&cfg, outfit.as_deref(), now);
             if let Some(dir) = export {
                 match graphics::export_mascot(&theme, &dir, size.max(56), 6) {
                     Ok(files) => {
@@ -238,7 +325,7 @@ fn main() {
             };
             let sprites: Vec<Vec<String>> = moods
                 .iter()
-                .map(|m| graphics::halfblock(&sprites::render(*m, &theme, size.max(8))))
+                .map(|m| graphics::halfblock(&sprites::render_look(*m, &theme, size.max(8), look)))
                 .collect();
             let w = size.max(8);
             println!();
@@ -257,19 +344,13 @@ fn main() {
         }) {
             ThemeCmd::Pick => {
                 let cfg = Config::load();
-                #[cfg(unix)]
                 match picker::run(&cfg) {
-                    Ok(Some(name)) => set_theme(&name),
+                    Ok(Some(name)) => commands::set_theme(&name),
                     Ok(None) => println!("{}Theme unchanged ({}).{RESET}", cfg.theme().colors.muted.fg(), cfg.theme().name),
                     Err(e) => {
                         eprintln!("lyraline: no interactive terminal ({e}). Try: lyraline theme set <name>");
                         std::process::exit(1);
                     }
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = cfg;
-                    eprintln!("lyraline: the picker needs a Unix terminal. Try: lyraline theme set <name>");
                 }
             }
             ThemeCmd::List => {
@@ -298,7 +379,8 @@ fn main() {
                 let ctx = prompt::Ctx { cwd: &cwd, status: 0, duration_ms: 3400, jobs: 0, shell: Shell::Plain };
                 println!("{}\n", prompt::render(&ctx, &cfg, &theme, &state, Some(&fake), Mood::Happy, &col, (12, 0)));
             }
-            ThemeCmd::Set { name } => set_theme(&name),
+            ThemeCmd::Set { name } => commands::set_theme(&name),
+            ThemeCmd::New { name, primary, secondary, accent } => commands::theme_new(&name, primary, secondary, accent),
         },
 
         Cmd::SetupTerminal { terminal, write } => {
@@ -384,8 +466,22 @@ fn main() {
                 print!("{}■ ", c.fg());
             }
             println!("{RESET}{} (14 days){RESET}\n", p.muted.fg());
+            let got = game::ACHIEVEMENTS.iter().filter(|a| s.achievements.contains_key(a.id)).count();
+            row("achievements", format!("{got}/{}  (/achievements)", game::ACHIEVEMENTS.len()));
+            row("quest", commands::quest_line(&s, now, &theme));
+            println!();
             println!("  {}state: {}{RESET}\n", p.muted.fg(), State::path().display());
         }
+
+        Cmd::Mood { name } => commands::mood(&Config::load(), name, now),
+        Cmd::Companion { name } => commands::companion(&Config::load(), name),
+        Cmd::Achievements => commands::achievements(&Config::load()),
+        Cmd::Quest => commands::quest(&Config::load(), now),
+        Cmd::Recap { png } => commands::recap(&Config::load(), png, now),
+        Cmd::Ask { question } => commands::ask(&Config::load(), question),
+        Cmd::Config { path } => commands::config(!path),
+        Cmd::Commands => commands::list_commands(&Config::load()),
+        Cmd::Animate { what } => commands::animate(&Config::load(), what),
 
         Cmd::GitRefresh { dir } => {
             if let Some(st) = segments::git::run_status(&dir) {

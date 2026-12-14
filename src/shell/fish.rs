@@ -1,4 +1,5 @@
 pub fn init(exe: &str) -> String {
+    let slash = super::slash_fish(exe);
     format!(
         r#"# LyraLine for fish — add to config.fish:  lyraline init fish | source
 function __lyra_preexec --on-event fish_preexec
@@ -21,11 +22,7 @@ end
 
 function fish_right_prompt; end
 
-# Slash commands: /theme opens the theme switcher.
-for c in theme stats mascot splash
-    abbr -a -- /$c "{exe} $c" 2>/dev/null
-end
-
+{slash}
 # Once per terminal window: nested shells inherit the marker and skip it.
 if status is-interactive; and not set -q LYRALINE_SPLASH_SHOWN
     set -gx LYRALINE_SPLASH_SHOWN 1

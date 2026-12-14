@@ -13,8 +13,11 @@ trap 'rm -rf "$WORK"' EXIT
 
 export NODE_PATH="${NODE_PATH:-$(npm root -g)}"
 export XDG_DATA_HOME="$WORK/data" XDG_CONFIG_HOME="$WORK/cfg" XDG_CACHE_HOME="$WORK/cache"
-export USER=senpai LYRALINE_GRAPHICS=halfblock
+export USER=senpai LYRALINE_GRAPHICS=halfblock LYRALINE_NO_ANIM=1
 unset LYRALINE_THEME
+# No seasonal outfits: the README art should look the same all year.
+mkdir -p "$XDG_CONFIG_HOME/lyraline"
+printf '[mascot]\nseasonal = false\n' > "$XDG_CONFIG_HOME/lyraline/config.toml"
 
 (cd "$ROOT" && cargo build --release --quiet)
 B="$ROOT/target/release/lyraline"

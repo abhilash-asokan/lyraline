@@ -110,3 +110,22 @@ pub fn stdin_is_tty() -> bool {
     #[cfg(not(unix))]
     true
 }
+
+pub fn height() -> usize {
+    #[cfg(unix)]
+    unsafe {
+        for fd in [1, 2, 0] {
+            let mut ws: libc::winsize = std::mem::zeroed();
+            if libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) == 0 && ws.ws_row > 0 {
+                return ws.ws_row as usize;
+            }
+        }
+    }
+    var("LINES").parse().unwrap_or(24)
+}
+
+/// Whether animations may play here: a real terminal, not an AI agent's shell.
+pub fn may_animate() -> bool {
+    let set = |k: &str| env::var_os(k).is_some_and(|v| !v.is_empty());
+    !(set("LYRALINE_NO_ANIM") || set("CLAUDECODE") || set("GEMINI_CLI") || set("CI") || var("TERM") == "dumb")
+}

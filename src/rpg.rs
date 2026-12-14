@@ -13,6 +13,13 @@ pub struct Day {
     pub xp: u32,
     pub commits: u32,
     pub fails: u32,
+    pub pushes: u32,
+    pub tests: u32,
+    pub builds: u32,
+    pub clean: u32,
+    pub best_combo: u32,
+    /// Today's quest was completed and its bonus paid.
+    pub quest_done: bool,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
@@ -34,6 +41,15 @@ pub struct State {
     /// Last few outcomes, newest last: drives the HP hearts.
     pub recent: Vec<bool>,
     pub daily: BTreeMap<String, Day>,
+    /// Achievement id → unix time it was unlocked.
+    pub achievements: BTreeMap<String, i64>,
+    pub quests_done: u32,
+    /// Times a failing test run was followed by a passing one.
+    pub fixes: u32,
+    pub last_cmd: String,
+    pub last_anim_at: i64,
+    /// Mood forced with `/mood`, until the given unix time.
+    pub mood_override: Option<(String, i64)>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +87,12 @@ impl Kind {
 
 #[derive(Clone, Debug, Default)]
 pub struct Outcome {
+    /// Achievement ids unlocked by this command.
+    pub unlocked: Vec<&'static str>,
+    /// Today's quest finished with this command (quest text).
+    pub quest_done: Option<String>,
+    /// Lyra's reaction to this particular command.
+    pub reaction: Option<crate::game::Reaction>,
     pub xp: u32,
     pub level_up: Option<u32>,
     pub combo: u32,
@@ -221,6 +243,13 @@ pub fn classify(cmd: &str) -> Kind {
 }
 
 pub fn mood(state: &State, hour: u32, now: i64) -> Mood {
+    if let Some((m, until)) = &state.mood_override {
+        if now < *until {
+            if let Some(m) = Mood::from_name(m) {
+                return m;
+            }
+        }
+    }
     let recent_fail = state.last_status != 0 && !is_neutral(state.last_status) && now - state.last_at < 15 * 60;
     if recent_fail {
         Mood::Shocked
@@ -292,24 +321,34 @@ impl State {
         (filled, RECENT)
     }
 
+    #[cfg(test)]
     pub fn record(&mut self, status: i32, cmd: &str, now: i64, today: &str) -> Outcome {
+        self.record_moment(&Moment { status, cmd, now, today, hour: 12, wday: 3, duration_ms: 0 })
+    }
+
+    pub fn record_moment(&mut self, m: &Moment) -> Outcome {
+        let (status, cmd, now) = (m.status, m.cmd, m.now);
         let kind = classify(cmd);
         if is_neutral(status) {
             return Outcome { combo: self.combo, kind, neutral: true, ..Default::default() };
         }
+        let tests_were_red = self.last_kind == Kind::Test && self.last_status != 0 && !is_neutral(self.last_status);
+        let fixed = kind == Kind::Test && status == 0 && tests_were_red;
         let before = self.level();
         let mut out = Outcome { kind, ..Default::default() };
         self.commands += 1;
         self.last_status = status;
         self.last_at = now;
         self.last_kind = kind;
-        let day = self.daily.entry(today.to_string()).or_default();
+        self.last_cmd = cmd.chars().take(500).collect();
+        let day = self.daily.entry(m.today.to_string()).or_default();
         day.cmds += 1;
 
         if status == 0 {
             self.successes += 1;
             self.combo += 1;
             self.best_combo = self.best_combo.max(self.combo);
+            day.clean += 1;
             let bonus = (self.combo / 5).min(5);
             out.xp = kind.base_xp() + bonus;
             match kind {
@@ -317,10 +356,22 @@ impl State {
                     self.commits += 1;
                     day.commits += 1;
                 }
-                Kind::Push => self.pushes += 1,
-                Kind::Test => self.tests += 1,
-                Kind::Build => self.builds += 1,
+                Kind::Push => {
+                    self.pushes += 1;
+                    day.pushes += 1;
+                }
+                Kind::Test => {
+                    self.tests += 1;
+                    day.tests += 1;
+                }
+                Kind::Build => {
+                    self.builds += 1;
+                    day.builds += 1;
+                }
                 Kind::Other => {}
+            }
+            if fixed {
+                self.fixes += 1;
             }
         } else {
             self.failures += 1;
@@ -330,6 +381,18 @@ impl State {
                 out.combo_broken = Some(self.combo);
             }
             self.combo = 0;
+        }
+        day.best_combo = day.best_combo.max(self.combo);
+
+        // Daily quest: a one-off bonus the first time today's target is met.
+        if !day.quest_done {
+            let q = crate::game::quest_for(m.today);
+            if q.progress(day) >= q.target {
+                day.quest_done = true;
+                self.quests_done += 1;
+                out.xp += crate::game::QUEST_XP;
+                out.quest_done = Some(q.text());
+            }
         }
         day.xp += out.xp;
         self.xp += out.xp as u64;
@@ -347,8 +410,25 @@ impl State {
         if after > before {
             out.level_up = Some(after);
         }
+        out.reaction = crate::game::react(cmd, status, m.duration_ms, fixed);
+        for id in crate::game::newly_unlocked(self, m, kind, fixed) {
+            self.achievements.insert(id.to_string(), now);
+            out.unlocked.push(id);
+        }
         out
     }
+}
+
+/// One finished command, with the context achievements and reactions need.
+pub struct Moment<'a> {
+    pub status: i32,
+    pub cmd: &'a str,
+    pub now: i64,
+    pub today: &'a str,
+    pub hour: u32,
+    /// 0 = Sunday
+    pub wday: u32,
+    pub duration_ms: u64,
 }
 
 #[cfg(test)]

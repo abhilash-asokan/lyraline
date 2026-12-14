@@ -1,4 +1,5 @@
 pub fn init(exe: &str) -> String {
+    let slash = super::slash_bash(exe);
     format!(
         r#"# LyraLine for bash — add to ~/.bashrc:  eval "$(lyraline init bash)"
 _lyra_now() {{
@@ -33,14 +34,9 @@ _lyra_precmd() {{
 }}
 
 trap '_lyra_preexec' DEBUG
-PROMPT_COMMAND="_lyra_status=\$?; _lyra_pc=1; ${{PROMPT_COMMAND:+$PROMPT_COMMAND; }}_lyra_precmd"
+[[ $PROMPT_COMMAND == *_lyra_precmd* ]] || PROMPT_COMMAND="_lyra_status=\$?; _lyra_pc=1; ${{PROMPT_COMMAND:+$PROMPT_COMMAND; }}_lyra_precmd"
 
-# Slash commands: /theme opens the theme switcher.
-function /theme {{ {exe} theme "$@"; }}
-function /stats {{ {exe} stats "$@"; }}
-function /mascot {{ {exe} mascot "$@"; }}
-function /splash {{ {exe} splash "$@"; }}
-
+{slash}
 # Once per terminal window: nested shells inherit the marker and skip it.
 if [[ $- == *i* && -z $LYRALINE_SPLASH_SHOWN ]]; then
   export LYRALINE_SPLASH_SHOWN=1

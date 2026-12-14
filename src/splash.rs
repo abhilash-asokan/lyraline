@@ -74,18 +74,29 @@ fn command_hints(theme: &Theme) -> Vec<String> {
             p.muted.fg(),
         ) + RESET,
         format!(
-            "{}{:<12}{}{dot}{}{dot}{}{dot}{}lyraline --help",
+            "{}{:<12}{}{dot}{}{dot}{}{dot}{}{dot}{}/help for more",
             p.muted.fg(),
             "commands",
+            cmd("/quest"),
             cmd("/stats"),
-            cmd("/mascot"),
-            cmd("/splash"),
+            cmd("/companion"),
+            cmd("/lyra"),
             p.muted.fg(),
         ) + RESET,
     ]
 }
 
-pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) -> String {
+/// Where things landed, so the animation can redraw them in place.
+pub struct Layout {
+    rows: usize,
+    gfx: Graphics,
+    /// Mascot: (column, first row, sprite width or image cols, image rows).
+    mascot: Option<(usize, usize, usize, usize)>,
+    /// Half-block wordmark: (column, first row).
+    logo: Option<(usize, usize)>,
+}
+
+pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) -> (String, Layout) {
     let p = &theme.colors;
     let nerd = cfg.icons == IconSet::Nerd;
     let cwd = std::env::current_dir().unwrap_or_default();
@@ -225,6 +236,16 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
     right.push(cells + RESET);
     right.push(String::new());
 
+    // Today's quest, and on Mondays a look back at last week.
+    right.push(format!("{}{:<12}{RESET}{}", p.muted.fg(), "quest", crate::commands::quest_line(state, now, theme)));
+    if local.wday == 1 {
+        let w = crate::recap::Week::collect(state, now, 1);
+        if w.cmds > 0 {
+            right.push(format!("{}{:<12}{RESET}{}{}{RESET}", p.muted.fg(), "last week", p.text.fg(), w.summary()));
+        }
+    }
+    right.push(String::new());
+
     if cfg.splash.hints {
         right.extend(command_hints(theme));
         right.push(String::new());
@@ -238,6 +259,21 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
         mood.quip(now as u64)
     ));
 
+    // Her sidekick, with something to say.
+    if let Some(c) = crate::companion::find(&cfg.mascot.companion) {
+        let art = graphics::halfblock(&c.pixels(theme));
+        for (i, l) in art.iter().enumerate() {
+            let side = match i {
+                1 => format!("{}{BOLD}{}{RESET} {}{}", p.secondary.fg(), c.name, p.muted.fg(), c.face),
+                2 => format!("{}“{}”", p.text.fg(), c.quip(mood, now as u64 / 7)),
+                _ => String::new(),
+            };
+            right.push(format!("{l}  {side}{RESET}"));
+        }
+    }
+
+    let look = sprites::Look { blink: false, outfit: sprites::Outfit::today(cfg, now) };
+    let mut lay = Layout { rows: right.len(), gfx, mascot: None, logo: None };
     let mut out = String::from("\n");
     if !wide {
         // Narrow window: text column only (wordmark as half-blocks).
@@ -245,11 +281,13 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
             let lines = logo::halfblock(theme);
             right.splice(0..logo_rows, lines);
         }
+        lay.rows = right.len();
+        lay.logo = Some((2, 0));
         for l in &right {
             out += &format!("  {l}\n");
         }
         out.push('\n');
-        return out;
+        return (out, lay);
     }
 
     let total_rows = right.len();
@@ -263,9 +301,12 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
                 2 => 32,
                 _ => (total_rows * 2 * 240 / 260).min(room).clamp(20, 36),
             };
-            let left = graphics::halfblock(&sprites::render(mood, theme, n));
+            let left = graphics::halfblock(&sprites::render_look(mood, theme, n, look));
             let rows = left.len();
             let top = total_rows.saturating_sub(rows) / 2;
+            lay.rows = total_rows.max(rows);
+            lay.mascot = Some((2, top, n, rows));
+            lay.logo = Some((2 + n + GAP, 0));
             for i in 0..total_rows.max(rows) {
                 let l = i.checked_sub(top).and_then(|j| left.get(j)).cloned().unwrap_or_else(|| " ".repeat(n));
                 out += &format!("  {l}{}{}\n", " ".repeat(GAP), line_at(i));
@@ -275,7 +316,8 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
             // Mascot image as tall as the text column; cols from the cell shape.
             let rows = total_rows;
             let cols = ((rows as f32 * terminal_caps::cell_aspect()) * 240.0 / 260.0).round() as usize;
-            let png = graphics::to_png(&sprites::render(mood, theme, 56), 8);
+            let png = graphics::to_png(&sprites::render_look(mood, theme, 56, look), 8);
+            lay.mascot = Some((2, 0, cols, rows));
             let draw = |png: &[u8], c: usize, r: usize| {
                 if g == Graphics::Kitty { graphics::kitty(png, c, r) } else { graphics::iterm(png, c, r) }
             };
@@ -293,13 +335,124 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
         }
     }
     out.push('\n');
-    out
+    (out, lay)
 }
 
 pub fn print(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) {
-    let s = render(cfg, theme, state, mood, now);
+    let (s, lay) = render(cfg, theme, state, mood, now);
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(s.as_bytes());
+    let _ = out.flush();
+    drop(out);
+    if cfg.splash.animate
+        && terminal_caps::may_animate()
+        && terminal_caps::stdout_is_tty()
+        && terminal_caps::height() > lay.rows + 2
+    {
+        animate(cfg, theme, mood, now, &lay);
+    }
+}
+
+/// Lets a keypress cut the animation short without eating the key.
+struct KeyWatch(Option<libc::termios>);
+
+impl KeyWatch {
+    fn start() -> KeyWatch {
+        unsafe {
+            if libc::isatty(0) != 1 {
+                return KeyWatch(None);
+            }
+            let mut saved: libc::termios = std::mem::zeroed();
+            if libc::tcgetattr(0, &mut saved) != 0 {
+                return KeyWatch(None);
+            }
+            let mut raw = saved;
+            raw.c_lflag &= !(libc::ICANON | libc::ECHO);
+            libc::tcsetattr(0, libc::TCSANOW, &raw);
+            KeyWatch(Some(saved))
+        }
+    }
+
+    fn pressed(&self) -> bool {
+        if self.0.is_none() {
+            return false;
+        }
+        let mut fd = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+        unsafe { libc::poll(&mut fd, 1, 0) > 0 }
+    }
+}
+
+impl Drop for KeyWatch {
+    fn drop(&mut self) {
+        if let Some(t) = self.0 {
+            // TCSANOW keeps anything typed meanwhile for the shell.
+            unsafe { libc::tcsetattr(0, libc::TCSANOW, &t) };
+        }
+    }
+}
+
+/// About a second of life: the neon wordmark flickers on, then Lyra blinks.
+fn animate(cfg: &Config, theme: &Theme, mood: Mood, now: i64, lay: &Layout) {
+    let outfit = sprites::Outfit::today(cfg, now);
+    let mut dim = theme.clone();
+    dim.colors.primary = dim.colors.primary.mix(dim.colors.void, 0.7);
+    dim.colors.secondary = dim.colors.secondary.mix(dim.colors.void, 0.7);
+    let logo_bright = logo::halfblock(theme);
+    let logo_dim = logo::halfblock(&dim);
+    // Rows are counted up from where the cursor sits after the splash.
+    let up = |row: usize| lay.rows + 1 - row;
+    let place = |col: usize, row: usize, body: &str| format!("\x1b7\x1b[{}A\r\x1b[{col}C{body}\x1b8", up(row));
+    let draw_logo = |lines: &[String]| -> String {
+        let Some((col, row0)) = lay.logo else { return String::new() };
+        lines.iter().enumerate().map(|(i, l)| place(col, row0 + i, l)).collect()
+    };
+    let draw_lyra = |blink: bool| -> String {
+        let Some((col, row0, w, h)) = lay.mascot else { return String::new() };
+        let px = sprites::render_look(mood, theme, if lay.gfx == Graphics::HalfBlock { w } else { 56 }, sprites::Look { blink, outfit });
+        match lay.gfx {
+            Graphics::HalfBlock => graphics::halfblock(&px).iter().enumerate().map(|(i, l)| place(col, row0 + i, l)).collect(),
+            g => {
+                let png = graphics::to_png(&px, 8);
+                let img = if g == Graphics::Kitty { graphics::kitty(&png, w, h) } else { graphics::iterm(&png, w, h) };
+                place(col, row0, &img)
+            }
+        }
+    };
+    let half = lay.gfx == Graphics::HalfBlock;
+    let frames: Vec<String> = (0..20)
+        .map(|f| match f {
+            1 | 5 if half => draw_logo(&logo_dim),
+            2 | 6 if half => draw_logo(&logo_bright),
+            12 => draw_lyra(true),
+            14 => draw_lyra(false),
+            _ => String::new(),
+        })
+        .collect();
+    let keys = KeyWatch::start();
+    let mut out = std::io::stdout();
+    let _ = out.write_all(b"\x1b[?25l");
+    let mut blinked = false;
+    for (f, frame) in frames.iter().enumerate() {
+        if keys.pressed() {
+            break;
+        }
+        if !frame.is_empty() {
+            let _ = out.write_all(frame.as_bytes());
+            let _ = out.flush();
+            blinked = f == 12;
+        }
+        std::thread::sleep(Duration::from_millis(55));
+    }
+    // Whatever happened, leave her eyes open and the sign lit.
+    let mut fin = String::new();
+    if blinked {
+        fin += &draw_lyra(false);
+    }
+    if half {
+        fin += &draw_logo(&logo_bright);
+    }
+    fin += "\x1b[?25h";
+    let _ = out.write_all(fin.as_bytes());
     let _ = out.flush();
 }
 

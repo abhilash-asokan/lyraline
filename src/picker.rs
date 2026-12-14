@@ -99,70 +99,60 @@ impl Preview<'_> {
     }
 }
 
-fn frame(themes: &[(String, String, bool)], loaded: &[Theme], sel: usize, current: &str, preview: &Preview) -> Vec<String> {
-    let t = &loaded[sel];
+/// One row in a picker.
+pub struct Item {
+    pub label: String,
+    /// Already-coloured decoration drawn between label and description.
+    pub swatch: String,
+    pub desc: String,
+}
+
+fn frame(title: &str, items: &[Item], sel: usize, current: Option<usize>, preview: &[String], t: &Theme) -> Vec<String> {
     let p = &t.colors;
     let mut out = vec![
         String::new(),
-        format!(
-            "  {}{BOLD}Theme{RESET}  {}↑/↓ move · enter apply · esc cancel{RESET}",
-            p.primary.fg(),
-            p.muted.fg()
-        ),
+        format!("  {}{BOLD}{title}{RESET}  {}↑/↓ move · enter apply · esc cancel{RESET}", p.primary.fg(), p.muted.fg()),
         String::new(),
     ];
-    let name_w = themes.iter().map(|(n, _, _)| n.chars().count()).max().unwrap_or(10) + 2;
-    for (i, ((name, desc, builtin), th)) in themes.iter().zip(loaded).enumerate() {
-        let c = &th.colors;
-        let swatch: String = [c.void, c.surface, c.primary, c.secondary, c.accent, c.success, c.danger]
-            .iter()
-            .map(|x| format!("{}█", x.fg()))
-            .collect();
+    let name_w = items.iter().map(|i| i.label.chars().count()).max().unwrap_or(10) + 2;
+    for (i, it) in items.iter().enumerate() {
         let here = i == sel;
         let cursor = if here { format!("{}❯", p.primary.fg()) } else { " ".into() };
         let num = format!("{}{}.", p.muted.fg(), i + 1);
         let label = if here {
-            format!("{}{BOLD}{name:<name_w$}{RESET}", p.primary.fg())
+            format!("{}{BOLD}{:<name_w$}{RESET}", p.primary.fg(), it.label)
         } else {
-            format!("{}{name:<name_w$}", p.text.fg())
+            format!("{}{:<name_w$}", p.text.fg(), it.label)
         };
-        let mut tags = String::new();
-        if name == current {
-            tags += &format!("  {}✓ current", p.success.fg());
-        }
-        if !builtin {
-            tags += &format!("  {}(custom)", p.muted.fg());
-        }
-        out.push(format!("  {cursor} {num} {label}{swatch}{RESET}  {}{desc}{tags}{RESET}", p.muted.fg()));
+        let tag = if current == Some(i) { format!("  {}✓ current", p.success.fg()) } else { String::new() };
+        out.push(format!("  {cursor} {num} {label}{}{RESET}  {}{}{tag}{RESET}", it.swatch, p.muted.fg(), it.desc));
     }
     out.push(String::new());
-    out.extend(preview.lines(t));
+    out.extend(preview.iter().cloned());
     out.push(String::new());
     out
 }
 
-/// Run the picker. `Ok(Some(name))` when a theme was chosen.
-pub fn run(cfg: &Config) -> std::io::Result<Option<String>> {
-    let themes = Theme::list();
-    if themes.is_empty() {
+/// A generic arrow-key list. `preview(i)` gives the lines under the list for
+/// the highlighted row, `theme(i)` the colours to draw the picker in.
+pub fn choose(
+    title: &str,
+    items: &[Item],
+    current: Option<usize>,
+    preview: &dyn Fn(usize) -> Vec<String>,
+    theme: &dyn Fn(usize) -> Theme,
+) -> std::io::Result<Option<usize>> {
+    if items.is_empty() {
         return Ok(None);
     }
-    let loaded: Vec<Theme> = themes.iter().map(|(n, _, _)| Theme::load(n)).collect();
-    let current = cfg.theme().name;
-    let mut sel = themes.iter().position(|(n, _, _)| *n == current).unwrap_or(0);
-
-    let state = State::load();
-    let cwd = std::env::current_dir().unwrap_or_default();
-    let col = segments::collect(&cwd, Duration::from_millis(200));
-    let preview = Preview { cfg, state: &state, cwd: &cwd, col: &col };
-
+    let mut sel = current.unwrap_or(0).min(items.len() - 1);
     let mut tty = RawTty::open()?;
     // Hide cursor, clip long lines instead of wrapping (keeps the redraw exact).
     tty.tty.write_all(b"\x1b[?25l\x1b[?7l")?;
     let mut drawn = 0usize;
     let mut buf = [0u8; 16];
     let choice = loop {
-        let lines = frame(&themes, &loaded, sel, &current, &preview);
+        let lines = frame(title, items, sel, current, &preview(sel), &theme(sel));
         let mut s = String::new();
         if drawn > 0 {
             s += &format!("\x1b[{drawn}A");
@@ -181,10 +171,10 @@ pub fn run(cfg: &Config) -> std::io::Result<Option<String>> {
             break None;
         }
         match parse_key(&buf[..n]) {
-            Key::Up => sel = (sel + themes.len() - 1) % themes.len(),
-            Key::Down => sel = (sel + 1) % themes.len(),
-            Key::Jump(i) if i < themes.len() => sel = i,
-            Key::Enter => break Some(themes[sel].0.clone()),
+            Key::Up => sel = (sel + items.len() - 1) % items.len(),
+            Key::Down => sel = (sel + 1) % items.len(),
+            Key::Jump(i) if i < items.len() => sel = i,
+            Key::Enter => break Some(sel),
             Key::Cancel => break None,
             _ => {}
         }
@@ -192,6 +182,35 @@ pub fn run(cfg: &Config) -> std::io::Result<Option<String>> {
     // Collapse the picker so the shell gets a clean screen back.
     let _ = tty.tty.write_all(format!("\x1b[{drawn}A\r\x1b[J").as_bytes());
     Ok(choice)
+}
+
+/// The `/theme` switcher. `Ok(Some(name))` when a theme was chosen.
+pub fn run(cfg: &Config) -> std::io::Result<Option<String>> {
+    let themes = Theme::list();
+    let loaded: Vec<Theme> = themes.iter().map(|(n, _, _)| Theme::load(n)).collect();
+    let current = cfg.theme().name;
+    let state = State::load();
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let col = segments::collect(&cwd, Duration::from_millis(200));
+    let preview = Preview { cfg, state: &state, cwd: &cwd, col: &col };
+    let items: Vec<Item> = themes
+        .iter()
+        .zip(&loaded)
+        .map(|((name, desc, builtin), th)| {
+            let c = &th.colors;
+            Item {
+                label: name.clone(),
+                swatch: [c.void, c.surface, c.primary, c.secondary, c.accent, c.success, c.danger]
+                    .iter()
+                    .map(|x| format!("{}█", x.fg()))
+                    .collect(),
+                desc: if *builtin { desc.clone() } else { format!("{desc} (custom)") },
+            }
+        })
+        .collect();
+    let cur = themes.iter().position(|(n, _, _)| *n == current);
+    let pick = choose("Theme", &items, cur, &|i| preview.lines(&loaded[i]), &|i| loaded[i].clone())?;
+    Ok(pick.map(|i| themes[i].0.clone()))
 }
 
 #[cfg(test)]

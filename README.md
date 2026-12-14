@@ -176,6 +176,16 @@ A failure breaks the combo. Ctrl-C doesn't: stopping something yourself isn't a 
 - **`lyraline stats`** shows your character sheet: level, clean-run rate, best combo, commits, tests, builds and a 14-day XP heatmap.
 - **Retro chimes** (optional, macOS): a sound when a long command finishes, and a fanfare when you level up. Turn on `[audio] enabled = true`.
 
+### 🏆 Achievements, quests and sidekicks
+
+- **16 achievements** unlock as you work: *Hello, World* (first commit), *Bug Slayer* (turn failing tests green), *Night Owl* (push between midnight and 4 am), *Living Dangerously* (force-push), *Marathon* (a 10-minute command), *Godlike* (25x combo), level milestones and more. `/achievements` lists them, locked ones included.
+- **A daily quest**: one goal a day (*commit 3 times*, *reach a 25x combo*, …) for bonus XP. `/quest` shows your progress, and today's quest is on the splash.
+- **Weekly recap**: `/recap` sums up your last 7 days, and `lyraline recap --png recap.png` turns it into a shareable card. It shows on the splash on Mondays.
+- **Sidekicks**: Lyra brings a companion: **Byte** the sarcastic cyber-cat, **Pixel** or **Kit**. Pick one with `/companion pixel`, or `/companion none`.
+- **Moods on demand**: `/mood hyped` forces a mood for an hour, `/mood auto` hands control back.
+- **Outfits**: a Santa hat in December, a witch hat in October, sakura in spring, and a party hat on your birthday (`[mascot] birthday = "MM-DD"`).
+- **Tiny animations**: a one-line flourish when you level up, unlock an achievement or finish a quest, plus the odd ambient one. `lyraline animate all` plays them all. Any key skips.
+
 <br>
 
 ## 🎨 Themes
@@ -194,6 +204,8 @@ Five built-in palettes. **Miami Vice** is the default. Lyra, the wordmark and th
 <td><img src="assets/readme/theme-gameboy-pocket.png" alt="gameboy-pocket theme"><p align="center"><b>gameboy-pocket</b> · four shades of 1989 handheld green</p></td>
 </tr>
 </table>
+
+**Make one from your own colours:** `lyraline theme new mine --primary "#ff3ea5" --secondary "#00e5ff" --accent "#ffd319"` derives the rest of the palette (and Lyra's colours) for you. Terminal configs LyraLine wrote before are re-themed when you switch (`[terminal] sync = false` to stop that).
 
 Type **`/theme`** at the prompt to open the switcher: arrow keys (or `j`/`k`, or `1`–`9`) move through the themes while Lyra and your prompt preview each one live, Enter applies, Esc cancels. `/stats`, `/mascot` and `/splash` work the same way in zsh, bash and fish.
 
@@ -264,6 +276,9 @@ icons = "nerd"                # "plain" if you have no Nerd Font
 
 [mascot]
 name = "Lyra"                 # rename your companion
+companion = "byte"            # byte, pixel, kit or none
+seasonal = true               # holiday outfits
+birthday = ""                 # "MM-DD": party hat on that day
 
 [prompt]
 timeout_ms = 15               # git status budget
@@ -276,6 +291,19 @@ add_newline = true            # blank line between prompts
 enabled = true                # the splash on new shells
 scale = 0                     # 0 = fit the window, 1 = small, 2 = big
 hints = true                  # command cheat-sheet (theme switching etc.)
+animate = true                # Lyra blinks, the wordmark flickers (any key skips)
+
+[animations]
+enabled = true                # level-up / achievement / quest flourishes
+ambient = true                # the odd little animation after a command
+every_min = 20                # minutes between ambient ones
+
+[terminal]
+sync = true                   # re-theme terminal configs when the theme changes
+
+[ai]
+enabled = false               # /lyra: opt-in, sends your question to the Claude API
+model = "claude-opus-5-5"
 
 [audio]
 enabled = false
@@ -290,7 +318,16 @@ min_duration_s = 10
 | Command | |
 |---|---|
 | `/theme` or `lyraline theme` | Interactive theme switcher with live preview |
-| `/stats`, `/mascot`, `/splash` | Shortcuts for the commands below |
+| `/help` or `lyraline commands` | List every slash command |
+| `/stats`, `/mascot`, `/splash`, `/quest`, `/recap`, `/achievements` | Shortcuts for the commands below |
+| `/mood <idle\|happy\|hyped\|shocked\|sleepy\|auto>` | Force Lyra's mood for an hour |
+| `/companion <byte\|pixel\|kit\|none>` | Pick a sidekick |
+| `/lyra <question>` or `lyraline ask` | Ask Lyra via the Claude API (opt-in). Pipe output in: `cargo build 2>&1 \| lyraline ask why` |
+| `/config` | Open the config in `$EDITOR` |
+| `/reload` | Reload LyraLine in this shell after an update |
+| `lyraline recap [--png FILE]` | Your week, in the terminal or as a card |
+| `lyraline animate [levelup\|achievement\|quest\|star\|walk\|wave\|eq\|all]` | Play the animations |
+| `lyraline theme new <name> --primary C --secondary C [--accent C]` | Generate a theme from your colours |
 | `lyraline splash [--mood hyped]` | Show the startup screen |
 | `lyraline mascot [--size 32]` | Preview all five moods in your terminal |
 | `lyraline mascot --export ./art` | Save each mood as a PNG, plus an animated GIF |
@@ -300,7 +337,7 @@ min_duration_s = 10
 | `lyraline setup-terminal <ghostty\|kitty\|wezterm\|iterm2\|warp> [--write]` | Matching terminal config |
 | `lyraline init <zsh\|bash\|fish>` | Print the shell hook |
 
-Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRALINE_GRAPHICS=kitty|iterm|halfblock` forces a graphics mode. `LYRALINE_NO_SPLASH=1` skips the splash.
+Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRALINE_GRAPHICS=kitty|iterm|halfblock` forces a graphics mode. `LYRALINE_NO_SPLASH=1` skips the splash. `LYRALINE_NO_ANIM=1` turns off animations.
 
 </details>
 
@@ -310,7 +347,7 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 
 <details><summary><b>Will this slow down my shell?</b></summary><br>No. The prompt costs a few milliseconds, and git is capped at 15 ms with a cached fallback. The splash runs once, when a shell opens. Turn it off with <code>[splash] enabled = false</code>.</details>
 
-<details><summary><b>Does it track me or send anything anywhere?</b></summary><br>No. Your XP lives in <code>~/.local/share/lyraline/state.json</code> on your machine. There are no network calls, ever.</details>
+<details><summary><b>Does it track me or send anything anywhere?</b></summary><br>No. Your XP, achievements and quests live in <code>~/.local/share/lyraline/state.json</code> on your machine. The only network call is <code>/lyra</code>, which is off until you set <code>[ai] enabled = true</code>; it then sends your question, anything you pipe into it, and your last command and its exit code to the Claude API, using <code>ANTHROPIC_API_KEY</code> or your <code>ant auth login</code> session.</details>
 
 <details><summary><b>Can I cheat by running <code>ls</code> 500 times?</b></summary><br>Technically, yes. Lyra will know, though. Commits, tests and builds are worth 10–15× more anyway.</details>
 
@@ -324,8 +361,10 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 - [x] Five themes (Miami Vice by default) and custom themes
 - [x] Hi-bit mascot, neon wordmark, sunset wallpapers and an animated Ghostty background
 - [x] Terminal configs for Ghostty, Kitty, WezTerm, iTerm2 and Warp
+- [x] Achievements, daily quests, weekly recaps and sidekicks
+- [x] Seasonal outfits and in-terminal animations
+- [x] `/lyra`: ask your mascot (Claude API, opt-in)
 - [ ] Bring your own sprite (PNG packs for custom mascots)
-- [ ] Achievements (*First Blood*, *Night Owl*, *Green Wall*…)
 - [ ] Homebrew tap: `brew install lyraline`
 - [ ] PowerShell support for Windows
 

@@ -109,7 +109,7 @@ fn band(t: f32, n: usize) -> usize {
     ((t.clamp(0.0, 0.999) * n as f32) as usize).min(n - 1)
 }
 
-fn sample(x: f32, y: f32, mood: Mood, k: &Ink) -> Option<Rgb> {
+fn sample(x: f32, y: f32, mood: Mood, k: &Ink, look: Look) -> Option<Rgb> {
     let dx = x - 120.0;
     let mut c: Option<Rgb> = None;
     let mut skin = false;
@@ -185,6 +185,16 @@ fn sample(x: f32, y: f32, mood: Mood, k: &Ink) -> Option<Rgb> {
     }
     // Eyes.
     for ex in [92.0, 148.0] {
+        if look.blink && mood != Mood::Sleepy {
+            // Closed: a soft downward arc where the eye was.
+            let z = ell(x, y, ex, 140.0, 15.0, 9.0);
+            if z > 0.5 && z <= 1.1 && y > 141.0 {
+                c = Some(k.line);
+            } else if ell(x, y, ex, 144.0, 17.0, 19.0) <= 1.0 && c != Some(k.line) {
+                c = Some(k.skin);
+            }
+            continue;
+        }
         match mood {
             Mood::Idle => {
                 if ell(x, y, ex, 144.0, 14.0, 17.0) <= 1.0 {
@@ -250,17 +260,132 @@ fn sample(x: f32, y: f32, mood: Mood, k: &Ink) -> Option<Rgb> {
             }
         }
     }
-    c
+    outfit(x, y, look.outfit, k, c)
+}
+
+/// Top of the hair at column `x`, in design units.
+fn head_top(x: f32) -> f32 {
+    let t = ((x - 120.0) / 94.0).clamp(-1.0, 1.0);
+    122.0 - 100.0 * (1.0 - t * t).sqrt()
+}
+
+fn in_tri(x: f32, y: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
+    let s = |p: (f32, f32), q: (f32, f32)| (x - q.0) * (p.1 - q.1) - (p.0 - q.0) * (y - q.1);
+    let (d1, d2, d3) = (s(a, b), s(b, c), s(c, a));
+    !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
+}
+
+fn outfit(x: f32, y: f32, o: Outfit, k: &Ink, c: Option<Rgb>) -> Option<Rgb> {
+    match o {
+        Outfit::None => c,
+        Outfit::Santa => {
+            let top = head_top(x);
+            let red = Rgb(214, 38, 62).mix(k.accent_glint, 0.0);
+            if ell(x, y, 214.0, 12.0, 11.0, 11.0) <= 1.0 {
+                return Some(if ell(x, y, 210.0, 8.0, 4.0, 4.0) <= 1.0 { WHITE } else { Rgb(236, 232, 240) });
+            }
+            if (x - 120.0).abs() < 84.0 && y >= top - 2.0 && y < top + 16.0 {
+                return Some(if (x as i32 / 10 + y as i32 / 6) % 3 == 0 { Rgb(226, 222, 234) } else { WHITE });
+            }
+            if in_tri(x, y, (38.0, head_top(38.0) + 4.0), (202.0, head_top(202.0) + 4.0), (212.0, 14.0)) && y < top + 2.0 {
+                return Some(if x > 150.0 + (y - 20.0) * 0.4 { red.darken(0.25) } else { red });
+            }
+            c
+        }
+        Outfit::Witch => {
+            let hat = Rgb(46, 26, 74);
+            if ell(x, y, 120.0, 44.0, 112.0, 11.0) <= 1.0 {
+                return Some(if y > 44.0 { hat.darken(0.3) } else { hat.lighten(0.08) });
+            }
+            if in_tri(x, y, (62.0, 40.0), (178.0, 40.0), (150.0, 0.0)) {
+                if y > 28.0 && y < 38.0 {
+                    return Some(k.accent);
+                }
+                return Some(if x > 132.0 { hat.darken(0.2) } else { hat });
+            }
+            c
+        }
+        Outfit::Party => {
+            if ell(x, y, 84.0, 4.0, 7.0, 7.0) <= 1.0 {
+                return Some(k.accent_glint);
+            }
+            if in_tri(x, y, (58.0, 44.0), (116.0, 30.0), (84.0, 6.0)) {
+                let stripe = ((x + y * 1.4) / 12.0) as i32 % 2 == 0;
+                return Some(if stripe { k.accent } else { k.cool });
+            }
+            c
+        }
+        Outfit::Sakura => {
+            const PETALS: [(f32, f32); 8] =
+                [(18.0, 34.0), (224.0, 58.0), (12.0, 150.0), (230.0, 186.0), (30.0, 238.0), (210.0, 244.0), (62.0, 10.0), (176.0, 14.0)];
+            if c.is_none() {
+                for (px, py) in PETALS {
+                    let e = ell(x, y, px, py, 7.0, 4.5);
+                    if e <= 1.0 {
+                        let pink = Rgb(255, 183, 213);
+                        return Some(if e < 0.3 { pink.lighten(0.5) } else { pink });
+                    }
+                }
+            }
+            c
+        }
+    }
+}
+
+/// How Lyra is drawn beyond her mood.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Look {
+    pub blink: bool,
+    pub outfit: Outfit,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Outfit {
+    #[default]
+    None,
+    Santa,
+    Witch,
+    Party,
+    Sakura,
+}
+
+impl Outfit {
+    /// What she wears today: a party hat on your birthday (`MM-DD`),
+    /// a Santa hat in December, a witch hat in October, sakura in spring.
+    pub fn for_date(month: u32, day: u32, birthday: &str) -> Outfit {
+        if birthday.trim() == format!("{month:02}-{day:02}") {
+            return Outfit::Party;
+        }
+        match (month, day) {
+            (12, _) => Outfit::Santa,
+            (10, _) => Outfit::Witch,
+            (3, 20..) | (4, _) => Outfit::Sakura,
+            _ => Outfit::None,
+        }
+    }
+
+    pub fn today(cfg: &crate::config::Config, now: i64) -> Outfit {
+        if !cfg.mascot.seasonal {
+            return Outfit::None;
+        }
+        let lt = crate::time::local(now);
+        Outfit::for_date(lt.month, lt.day, &cfg.mascot.birthday)
+    }
 }
 
 /// Lyra in `mood`, `n` pixels wide.
 pub fn render(mood: Mood, t: &Theme, n: usize) -> Pixels {
+    render_look(mood, t, n, Look::default())
+}
+
+/// Lyra in `mood` with a [`Look`] (blinking, seasonal outfit).
+pub fn render_look(mood: Mood, t: &Theme, n: usize, look: Look) -> Pixels {
     let n = n.max(8);
     let rows = height_for(n);
     let k = Ink::new(t);
     let u = DESIGN_W / n as f32;
     let grid: Pixels = (0..rows)
-        .map(|gy| (0..n).map(|gx| sample((gx as f32 + 0.5) * u, (gy as f32 + 0.5) * u, mood, &k)).collect())
+        .map(|gy| (0..n).map(|gx| sample((gx as f32 + 0.5) * u, (gy as f32 + 0.5) * u, mood, &k, look)).collect())
         .collect();
     // One-pixel outline around the silhouette.
     let filled = |x: isize, y: isize| -> bool {
@@ -303,6 +428,29 @@ mod tests {
         for m in [Mood::Happy, Mood::Hyped, Mood::Shocked, Mood::Sleepy] {
             assert_ne!(render(m, &t, 56), idle, "{m:?}");
         }
+    }
+
+    #[test]
+    fn blink_and_outfits_change_her() {
+        let t = Theme::builtin("miami-vice").unwrap();
+        let base = render(Mood::Idle, &t, 56);
+        let blink = render_look(Mood::Idle, &t, 56, Look { blink: true, ..Default::default() });
+        assert_ne!(base, blink);
+        for o in [Outfit::Santa, Outfit::Witch, Outfit::Party, Outfit::Sakura] {
+            let px = render_look(Mood::Happy, &t, 56, Look { outfit: o, ..Default::default() });
+            assert_ne!(px, render(Mood::Happy, &t, 56), "{o:?}");
+            assert_eq!(px.len(), height_for(56));
+        }
+    }
+
+    #[test]
+    fn outfit_calendar() {
+        assert_eq!(Outfit::for_date(12, 24, ""), Outfit::Santa);
+        assert_eq!(Outfit::for_date(10, 31, ""), Outfit::Witch);
+        assert_eq!(Outfit::for_date(4, 2, ""), Outfit::Sakura);
+        assert_eq!(Outfit::for_date(3, 1, ""), Outfit::None);
+        assert_eq!(Outfit::for_date(12, 24, "12-24"), Outfit::Party);
+        assert_eq!(Outfit::for_date(7, 9, "07-09"), Outfit::Party);
     }
 
     #[test]

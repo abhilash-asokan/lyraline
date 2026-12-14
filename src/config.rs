@@ -102,11 +102,61 @@ pub enum IconSet {
 #[serde(default)]
 pub struct MascotCfg {
     pub name: String,
+    /// Sidekick shown with Lyra: byte, pixel, kit, or none.
+    pub companion: String,
+    /// Seasonal outfits (Santa hat in December, sakura in spring, …).
+    pub seasonal: bool,
+    /// "MM-DD": Lyra wears a party hat on this day.
+    pub birthday: String,
 }
 
 impl Default for MascotCfg {
     fn default() -> Self {
-        MascotCfg { name: "Lyra".into() }
+        MascotCfg { name: "Lyra".into(), companion: "byte".into(), seasonal: true, birthday: String::new() }
+    }
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(default)]
+pub struct AnimCfg {
+    /// Short one-line animations for level-ups, achievements and quests.
+    pub enabled: bool,
+    /// Now and then, a little ambient animation after a command.
+    pub ambient: bool,
+    /// Minimum minutes between ambient animations.
+    pub every_min: u64,
+}
+
+impl Default for AnimCfg {
+    fn default() -> Self {
+        AnimCfg { enabled: true, ambient: true, every_min: 20 }
+    }
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(default)]
+pub struct TerminalCfg {
+    /// When the theme changes, re-theme terminal configs LyraLine wrote before.
+    pub sync: bool,
+}
+
+impl Default for TerminalCfg {
+    fn default() -> Self {
+        TerminalCfg { sync: true }
+    }
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(default)]
+pub struct AiCfg {
+    /// `/lyra` sends your question (and the last command) to the Claude API. Off by default.
+    pub enabled: bool,
+    pub model: String,
+}
+
+impl Default for AiCfg {
+    fn default() -> Self {
+        AiCfg { enabled: false, model: "claude-opus-5-5".into() }
     }
 }
 
@@ -136,11 +186,13 @@ pub struct SplashCfg {
     pub scale: u32,
     /// Show the short command cheat-sheet (theme switching etc.) on the splash.
     pub hints: bool,
+    /// Lyra blinks and the wordmark flickers for a moment (any key skips it).
+    pub animate: bool,
 }
 
 impl Default for SplashCfg {
     fn default() -> Self {
-        SplashCfg { enabled: true, scale: 0, hints: true }
+        SplashCfg { enabled: true, scale: 0, hints: true, animate: true }
     }
 }
 
@@ -166,6 +218,9 @@ pub struct Config {
     pub prompt: PromptCfg,
     pub splash: SplashCfg,
     pub audio: AudioCfg,
+    pub animations: AnimCfg,
+    pub terminal: TerminalCfg,
+    pub ai: AiCfg,
 }
 
 impl Default for Config {
@@ -177,6 +232,9 @@ impl Default for Config {
             prompt: PromptCfg::default(),
             splash: SplashCfg::default(),
             audio: AudioCfg::default(),
+            animations: AnimCfg::default(),
+            terminal: TerminalCfg::default(),
+            ai: AiCfg::default(),
         }
     }
 }
