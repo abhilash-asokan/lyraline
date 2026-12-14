@@ -51,11 +51,12 @@ P() { (cd "$DEMO" && "$B" prompt --shell plain "$@"); }
 # ── hero: splash + prompt ──────────────────────────────────────────────────
 write_state 3750 12 40 2847
 {
-  (cd "$SPLASH_DIR" && COLUMNS=100 "$B" splash --mood hyped)
+  (cd "$SPLASH_DIR" && COLUMNS=112 "$B" splash --mood hyped)
   echo
   P --ran --status 0 --cmd "cargo build --release" --duration-ms 4210; type_cmd "git push"
 } > "$WORK/hero.ansi"
-node "$HERE/render.mjs" "$ART/hero.png" "lyraline — zsh — 100×28" "$WORK/hero.ansi" 98
+VOID="#0E0A1F"
+node "$HERE/render.mjs" "$ART/hero.png" "lyraline — zsh — 112×32" "$WORK/hero.ansi" 112 "$VOID"
 
 # ── session story: combo → critical hit → recovery → level up ─────────────
 write_state 3866 11 40 2847
@@ -69,15 +70,18 @@ write_state 3866 11 40 2847
   out "[main 3f2a1c9] fix combo math"; echo
   P --ran --status 0 --cmd "git commit -m x"
 } > "$WORK/session.ansi"
-node "$HERE/render.mjs" "$ART/session.png" "a typical tuesday" "$WORK/session.ansi" 72
+node "$HERE/render.mjs" "$ART/session.png" "a typical tuesday" "$WORK/session.ansi" 72 "$VOID"
 
 # ── themes ─────────────────────────────────────────────────────────────────
 write_state 3750 7 40 2847
-for t in sakura-cyber tokyo-neon mecha-hud gameboy-pocket; do
+for t in miami-vice sakura-cyber tokyo-neon mecha-hud gameboy-pocket; do
   bg=$(grep '^void' "$ROOT/themes/$t.toml" | grep -o '#[0-9A-Fa-f]*')
   (cd "$DEMO" && COLUMNS=74 "$B" theme show "$t") > "$WORK/$t.ansi"
   node "$HERE/render.mjs" "$ART/theme-$t.png" "$t" "$WORK/$t.ansi" 74 "$bg"
   LYRALINE_THEME=$t "$B" mascot --export "$ART/mascot/$t" >/dev/null
 done
+
+# ── wallpaper written by setup-terminal ────────────────────────────────────
+"$B" background --out "$ART/background.png" --size 1280x800 >/dev/null
 
 echo "done → $ART"

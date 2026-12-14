@@ -1,96 +1,283 @@
-//! Built-in pixel-art mascot. Each mood is a 16×16 head on a 20-wide canvas;
-//! the 4 spare columns on the right hold the mood effect (heart, star, !, zZ).
-//! Colors come from the active theme, so the mascot re-skins with it.
+//! Lyra, the mascot, drawn as hi-bit pixel art at any resolution.
+//!
+//! She is described as shapes (ellipses, bands, stars) in a 240×260 design
+//! space and sampled onto an `n`-wide pixel grid, so the same art gives a
+//! crisp 56-wide sprite for image terminals and a 32-wide one for half-block
+//! text. A one-pixel dark outline is added around the silhouette. Every
+//! colour comes from the theme, so she re-skins with it.
 
 use crate::color::Rgb;
 use crate::config::Theme;
 use crate::graphics::Pixels;
 use crate::rpg::Mood;
 
-pub const WIDTH: usize = 20;
-#[allow(dead_code)]
-pub const HEIGHT: usize = 16;
+const DESIGN_W: f32 = 240.0;
+const DESIGN_H: f32 = 260.0;
 
-const TOP: [&str; 8] = [
-    "....KKKKKKKK....",
-    "..KKHHHHHHHHKK..",
-    ".KHHHHHHHHHHYYK.",
-    "KHHHHHHHHHHHYYHK",
-    "KHHHHHHHHHHHHHHK",
-    "KHHhHHHHHHHHhHHK",
-    "KHhSShHSSHhSShHK",
-    "KHSSSSSSSSSSSSHK",
-];
+/// Pixel rows for an `n`-wide sprite.
+pub fn height_for(n: usize) -> usize {
+    ((n as f32) * DESIGN_H / DESIGN_W).round() as usize
+}
 
-const BOTTOM: [&str; 4] = [
-    "KHHsSSSSSSSSsHHK",
-    "KHHKsSSSSSSsKHHK",
-    "KHKCCKKssKKCCKHK",
-    ".KCCCCCYYCCCCCK.",
-];
+struct Ink {
+    hair: Rgb,
+    hair2: Rgb,
+    skin: Rgb,
+    skin_shade: Rgb,
+    blush: Rgb,
+    line: Rgb,
+    outline: Rgb,
+    iris: [Rgb; 3],
+    lens: [Rgb; 3],
+    lens_glint: Rgb,
+    jacket: Rgb,
+    jacket_dark: Rgb,
+    lapel: Rgb,
+    shirt: Rgb,
+    mouth: Rgb,
+    tongue: Rgb,
+    accent: Rgb,
+    accent_glint: Rgb,
+    cool: Rgb,
+    cool_glint: Rgb,
+}
 
-fn face(m: Mood) -> [&'static str; 4] {
-    match m {
-        Mood::Idle => ["KHSKKKSSSSKKKSHK", "KHSEWESSSSEWESHK", "KHBEEESSSSEEEBHK", "KHSSSSSKKSSSSSHK"],
-        Mood::Happy => ["KHSSKSSSSSSKSSHK", "KHSKSKSSSSKSKSHK", "KHBBSSSSSSSSBBHK", "KHSSSSKMMKSSSSHK"],
-        Mood::Hyped => ["KHSSYSSSSSSYSSHK", "KHSYYYSSSSYYYSHK", "KHBSYSSSSSSYSBHK", "KHSSSSKMMKSSSSHK"],
-        Mood::Shocked => ["KHSKKKSSSSKKKSHK", "KHSKWKSSSSKWKSHK", "KHSKKKSSSSKKKSHK", "KHSSSSSMMSSSSSHK"],
-        Mood::Sleepy => ["KHSSSSSSSSSSSSHK", "KHSKKKSSSSKKKSHK", "KHBSSSSSSSSSSBHK", "KHSSSSSSKSSSSSHK"],
+const WHITE: Rgb = Rgb(255, 255, 255);
+
+impl Ink {
+    fn new(t: &Theme) -> Ink {
+        let p = &t.colors;
+        let hair = p.hair.unwrap_or(p.primary);
+        let eyes = p.eyes.unwrap_or(p.secondary);
+        let jacket = p.clothes.unwrap_or(p.secondary.darken(0.3));
+        let blush = p.blush.unwrap_or(p.skin.mix(p.primary, 0.45));
+        let mouth = p.mouth.unwrap_or(p.danger);
+        let warm = p.warm.unwrap_or(p.accent.mix(p.primary, 0.5));
+        Ink {
+            hair,
+            hair2: p.hair2.unwrap_or(hair.darken(0.4)),
+            skin: p.skin,
+            skin_shade: p.skin.mix(blush, 0.3).darken(0.03),
+            blush,
+            line: p.outline.mix(p.surface, 0.35),
+            outline: p.outline,
+            iris: [eyes, eyes.darken(0.25), eyes.darken(0.5)],
+            lens: [p.accent, warm, p.primary],
+            lens_glint: p.accent.mix(WHITE, 0.7),
+            jacket,
+            jacket_dark: jacket.darken(0.2),
+            lapel: jacket.darken(0.4),
+            shirt: p.primary.mix(WHITE, 0.6),
+            mouth,
+            tongue: mouth.mix(WHITE, 0.35),
+            accent: p.accent,
+            accent_glint: p.accent.mix(WHITE, 0.8),
+            cool: p.secondary,
+            cool_glint: p.secondary.mix(WHITE, 0.7),
+        }
     }
 }
 
-/// Effect overlay for the 4 columns right of the head: (row, pattern).
-fn effect(m: Mood) -> &'static [(usize, &'static str)] {
-    match m {
-        Mood::Idle => &[],
-        Mood::Happy => &[(1, ".R.R"), (2, ".RRR"), (3, "..R.")],
-        Mood::Hyped => &[(0, "..Y."), (1, ".YYY"), (2, "..Y."), (4, "Y...")],
-        Mood::Shocked => &[(0, "..R."), (1, "..R."), (2, "..R."), (4, "..R."), (6, "D..."), (7, "D...")],
-        Mood::Sleepy => &[(0, ".ZZZ"), (1, "..Z."), (2, ".ZZZ"), (4, "Z...")],
-    }
+/// How far (x, y) is from an ellipse centre, in radii: ≤ 1 is inside.
+fn ell(x: f32, y: f32, cx: f32, cy: f32, rx: f32, ry: f32) -> f32 {
+    ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2)
 }
 
-fn color(c: char, t: &Theme) -> Option<Rgb> {
-    let p = &t.colors;
-    let hair = p.hair.unwrap_or(p.primary);
-    Some(match c {
-        'K' => p.outline,
-        'H' => hair,
-        'h' => hair.darken(0.3),
-        'Y' => p.accent,
-        'S' => p.skin,
-        's' => p.skin.darken(0.15),
-        'E' => p.eyes.unwrap_or(p.secondary),
-        'W' => Rgb(255, 255, 255),
-        'B' => p.blush.unwrap_or(p.skin.mix(p.primary, 0.45)),
-        'M' => p.mouth.unwrap_or(p.danger),
-        'C' => p.clothes.unwrap_or(p.secondary.darken(0.3)),
-        'R' => p.danger,
-        'D' => p.secondary,
-        'Z' => p.text,
-        _ => return None,
-    })
-}
-
-pub fn render(m: Mood, t: &Theme) -> Pixels {
-    let f = face(m);
-    let rows: Vec<&str> = TOP.iter().chain(f.iter()).chain(BOTTOM.iter()).copied().collect();
-    let mut px: Pixels = rows
-        .iter()
-        .map(|r| {
-            let mut line: Vec<Option<Rgb>> = r.chars().map(|c| color(c, t)).collect();
-            line.resize(WIDTH, None);
-            line
+fn in_star(x: f32, y: f32, cx: f32, cy: f32, outer: f32, inner: f32) -> bool {
+    let pts: Vec<(f32, f32)> = (0..10)
+        .map(|i| {
+            let r = if i % 2 == 1 { inner } else { outer };
+            let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+            (cx + r * a.cos(), cy + r * a.sin())
         })
         .collect();
-    for (row, pat) in effect(m) {
-        for (i, c) in pat.chars().enumerate() {
-            if let Some(col) = color(c, t) {
-                px[*row][16 + i] = Some(col);
+    let mut inside = false;
+    let mut j = 9;
+    for i in 0..10 {
+        let (xi, yi) = pts[i];
+        let (xj, yj) = pts[j];
+        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Quantise 0..1 into `n` flat bands, the way pixel art shades.
+fn band(t: f32, n: usize) -> usize {
+    ((t.clamp(0.0, 0.999) * n as f32) as usize).min(n - 1)
+}
+
+fn sample(x: f32, y: f32, mood: Mood, k: &Ink) -> Option<Rgb> {
+    let dx = x - 120.0;
+    let mut c: Option<Rgb> = None;
+    let mut skin = false;
+
+    let hair = || {
+        let t = band((x + y - 60.0) / 380.0, 4) as f32 / 3.0;
+        let h = k.hair.mix(k.hair2, t);
+        if y < 118.0 && (x * 0.8 + y) % 44.0 < 5.0 {
+            h.mix(WHITE, 0.45)
+        } else {
+            h
+        }
+    };
+
+    // Back hair.
+    if ell(x, y, 120.0, 122.0, 94.0, 100.0) <= 1.0
+        || (y > 120.0 && y < 224.0 && dx.abs() < 92.0 - (y - 200.0).max(0.0) * 0.6)
+    {
+        c = Some(hair());
+    }
+    // Jacket, lapels and shirt.
+    if y >= 198.0 {
+        let kk = y - 198.0;
+        if dx.abs() <= 60.0 + kk * 0.6 {
+            c = Some(if kk > 40.0 && dx.abs() > 50.0 + kk * 0.6 - 6.0 { k.jacket_dark } else { k.jacket });
+        }
+        let v = 24.0 - kk * 0.7;
+        if dx.abs() < v + 10.0 && v > -8.0 {
+            c = Some(k.lapel);
+        }
+        if dx.abs() < v {
+            c = Some(k.shirt);
+        }
+    }
+    // Face, lit from the upper left.
+    let f = ell(x, y, 120.0, 132.0, 72.0, 76.0);
+    if f <= 1.0 {
+        c = Some(if ell(x, y, 112.0, 126.0, 72.0, 76.0) <= 1.0 { k.skin } else { k.skin_shade });
+        skin = true;
+    }
+    // Zigzag bangs and side locks.
+    if f <= 1.04 {
+        let tri = ((((x - 34.0) / 24.0) % 2.0 + 2.0) % 2.0 - 1.0).abs();
+        if y < 84.0 + 30.0 * (1.0 - tri) || (dx.abs() > 64.0 && y < 196.0) {
+            c = Some(hair());
+            skin = false;
+        }
+    }
+    // Cowlick.
+    let a = ell(x, y, 132.0, 20.0, 16.0, 16.0);
+    if a > 0.45 && a <= 1.0 && x > 128.0 && y < 26.0 {
+        c = Some(k.hair);
+    }
+    // Star hairclip.
+    if in_star(x, y, 182.0, 104.0, 12.0, 5.0) {
+        c = Some(if ell(x, y, 179.0, 100.0, 3.0, 3.0) <= 1.0 { WHITE } else { k.cool });
+    }
+    // Aviators pushed up on the hair.
+    for gx in [64.0, 132.0] {
+        if x >= gx && x <= gx + 44.0 && (54.0..=78.0).contains(&y) {
+            let edge = x - gx < 4.0 || gx + 44.0 - x < 4.0 || y - 54.0 < 4.0 || 78.0 - y < 4.0;
+            c = Some(if edge {
+                k.line
+            } else if x - gx < 14.0 && y - 54.0 < 10.0 {
+                k.lens_glint
+            } else {
+                k.lens[band((y - 54.0) / 24.0, 3)]
+            });
+        }
+    }
+    if x > 108.0 && x < 132.0 && y > 62.0 && y < 68.0 {
+        c = Some(k.line);
+    }
+    // Eyes.
+    for ex in [92.0, 148.0] {
+        match mood {
+            Mood::Idle => {
+                if ell(x, y, ex, 144.0, 14.0, 17.0) <= 1.0 {
+                    c = Some(k.iris[band((y - 127.0) / 34.0, 3)]);
+                }
+                if ell(x, y, ex + 5.0, 134.0, 6.0, 6.0) <= 1.0 {
+                    c = Some(WHITE);
+                }
+                let l = ell(x, y, ex, 140.0, 19.0, 20.0);
+                if l > 1.0 && l < 1.45 && y < 128.0 {
+                    c = Some(k.line);
+                }
+            }
+            Mood::Happy => {
+                let h = ell(x, y, ex, 148.0, 14.0, 13.0);
+                if h > 0.5 && h <= 1.05 && y < 148.0 {
+                    c = Some(k.line);
+                }
+            }
+            Mood::Hyped => {
+                if in_star(x, y, ex, 142.0, 21.0, 9.0) {
+                    c = Some(if ell(x, y, ex - 3.0, 136.0, 4.0, 4.0) <= 1.0 { k.accent_glint } else { k.accent });
+                }
+            }
+            Mood::Shocked => {
+                let o = ell(x, y, ex, 142.0, 16.0, 16.0);
+                if o <= 1.2 {
+                    c = Some(k.line);
+                }
+                if o <= 0.8 {
+                    c = Some(WHITE);
+                }
+                if o <= 0.14 {
+                    c = Some(k.line);
+                }
+            }
+            Mood::Sleepy => {
+                let z = ell(x, y, ex, 138.0, 14.0, 11.0);
+                if z > 0.5 && z <= 1.05 && y > 140.0 {
+                    c = Some(k.line);
+                }
             }
         }
     }
-    px
+    if mood == Mood::Shocked && ell(x, y, 50.0, 112.0, 7.0, 11.0) <= 1.0 {
+        c = Some(if y < 108.0 { k.cool_glint } else { k.cool });
+    }
+    // Blush.
+    if skin && (ell(x, y, 70.0, 168.0, 13.0, 7.0) <= 1.0 || ell(x, y, 170.0, 168.0, 13.0, 7.0) <= 1.0) {
+        c = Some(k.blush);
+    }
+    // Mouth.
+    match mood {
+        Mood::Idle | Mood::Sleepy => {
+            let m = ell(x, y, 120.0, 170.0, 12.0, 10.0);
+            if m > 0.45 && m <= 1.05 && y > 172.0 {
+                c = Some(k.line);
+            }
+        }
+        _ => {
+            if ell(x, y, 120.0, 172.0, 15.0, 14.0) <= 1.0 && y >= 171.0 {
+                c = Some(if ell(x, y, 120.0, 184.0, 9.0, 5.0) <= 1.0 { k.tongue } else { k.mouth });
+            }
+        }
+    }
+    c
+}
+
+/// Lyra in `mood`, `n` pixels wide.
+pub fn render(mood: Mood, t: &Theme, n: usize) -> Pixels {
+    let n = n.max(8);
+    let rows = height_for(n);
+    let k = Ink::new(t);
+    let u = DESIGN_W / n as f32;
+    let grid: Pixels = (0..rows)
+        .map(|gy| (0..n).map(|gx| sample((gx as f32 + 0.5) * u, (gy as f32 + 0.5) * u, mood, &k)).collect())
+        .collect();
+    // One-pixel outline around the silhouette.
+    let filled = |x: isize, y: isize| -> bool {
+        x >= 0 && y >= 0 && (y as usize) < rows && (x as usize) < n && grid[y as usize][x as usize].is_some()
+    };
+    let mut out = grid.clone();
+    for y in 0..rows {
+        for x in 0..n {
+            if grid[y][x].is_none() {
+                let (xi, yi) = (x as isize, y as isize);
+                if filled(xi + 1, yi) || filled(xi - 1, yi) || filled(xi, yi + 1) || filled(xi, yi - 1) {
+                    out[y][x] = Some(k.outline);
+                }
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -98,27 +285,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rows_are_16_wide() {
-        for r in TOP.iter().chain(BOTTOM.iter()) {
-            assert_eq!(r.chars().count(), 16, "{r}");
-        }
-        for m in Mood::ALL {
-            for r in face(m) {
-                assert_eq!(r.chars().count(), 16, "{:?} {r}", m);
-            }
-            for (_, p) in effect(m) {
-                assert_eq!(p.chars().count(), 4);
+    fn renders_every_mood_at_every_size() {
+        let t = Theme::builtin("miami-vice").unwrap();
+        for n in [24, 32, 56, 80] {
+            for m in Mood::ALL {
+                let px = render(m, &t, n);
+                assert_eq!(px.len(), height_for(n));
+                assert!(px.iter().all(|r| r.len() == n));
             }
         }
     }
 
     #[test]
-    fn renders_every_mood() {
-        let t = Theme::builtin("sakura-cyber").unwrap();
-        for m in Mood::ALL {
-            let px = render(m, &t);
-            assert_eq!(px.len(), HEIGHT);
-            assert!(px.iter().all(|r| r.len() == WIDTH));
+    fn moods_look_different() {
+        let t = Theme::builtin("miami-vice").unwrap();
+        let idle = render(Mood::Idle, &t, 56);
+        for m in [Mood::Happy, Mood::Hyped, Mood::Shocked, Mood::Sleepy] {
+            assert_ne!(render(m, &t, 56), idle, "{m:?}");
+        }
+    }
+
+    #[test]
+    fn every_theme_draws_her() {
+        for name in ["miami-vice", "sakura-cyber", "tokyo-neon", "mecha-hud", "gameboy-pocket"] {
+            let t = Theme::builtin(name).unwrap();
+            let px = render(Mood::Happy, &t, 32);
+            let filled = px.iter().flatten().filter(|c| c.is_some()).count();
+            assert!(filled > 32 * 20, "{name}: {filled}");
         }
     }
 }

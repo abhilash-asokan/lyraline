@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/readme/mascot/sakura-cyber/moods.gif" width="148" alt="Lyra, the LyraLine mascot, cycling through her moods">
+<img src="assets/readme/mascot/miami-vice/moods.gif" width="148" alt="Lyra, the LyraLine mascot, cycling through her moods">
 
-# LYRA//LINE
+# LyraLine
 
 **Your terminal has a heartbeat now.**
 
@@ -20,7 +20,7 @@ panics at your stack traces, and levels up with you, one command at a time.
 
 <br>
 
-<img src="assets/readme/hero.png" alt="LyraLine splash screen: a pixel-art anime mascot, the LYRA//OS banner, system stats, XP bar and activity heatmap, above a two-line Powerline prompt">
+<img src="assets/readme/hero.png" alt="LyraLine splash screen in the Miami Vice theme: a hi-bit pixel-art anime mascot with aviators, the pixel-script Lyra LINE wordmark, system stats, a sunset-gradient XP bar and activity heatmap, above a two-line pill prompt">
 
 </div>
 
@@ -38,7 +38,7 @@ panics at your stack traces, and levels up with you, one command at a time.
 <td width="33%" valign="top">
 
 ### 🫀 She reacts
-A 16×16 pixel-art mascot lives in your terminal. A clean build makes her **happy**, a streak gets her **hyped**, a non-zero exit **shocks** her, and after midnight she gets **sleepy**.
+A hi-bit pixel-art mascot lives in your terminal. A clean build makes her **happy**, a streak gets her **hyped**, a non-zero exit **shocks** her, and after midnight she gets **sleepy**.
 
 </td>
 <td width="33%" valign="top">
@@ -109,11 +109,11 @@ She takes her colors from your theme, and her face from how your session is goin
 <div align="center">
 <table>
 <tr>
-<td align="center"><img src="assets/readme/mascot/sakura-cyber/idle.png" width="96"><br><b>idle</b><br><code>(・ω・)</code></td>
-<td align="center"><img src="assets/readme/mascot/sakura-cyber/happy.png" width="96"><br><b>happy</b><br><code>(◕‿◕)</code></td>
-<td align="center"><img src="assets/readme/mascot/sakura-cyber/hyped.png" width="96"><br><b>hyped</b><br><code>(★ω★)</code></td>
-<td align="center"><img src="assets/readme/mascot/sakura-cyber/shocked.png" width="96"><br><b>shocked</b><br><code>(⊙_⊙;)</code></td>
-<td align="center"><img src="assets/readme/mascot/sakura-cyber/sleepy.png" width="96"><br><b>sleepy</b><br><code>(－ω－)zZ</code></td>
+<td align="center"><img src="assets/readme/mascot/miami-vice/idle.png" width="96"><br><b>idle</b><br><code>(・ω・)</code></td>
+<td align="center"><img src="assets/readme/mascot/miami-vice/happy.png" width="96"><br><b>happy</b><br><code>(◕‿◕)</code></td>
+<td align="center"><img src="assets/readme/mascot/miami-vice/hyped.png" width="96"><br><b>hyped</b><br><code>(★ω★)</code></td>
+<td align="center"><img src="assets/readme/mascot/miami-vice/shocked.png" width="96"><br><b>shocked</b><br><code>(⊙_⊙;)</code></td>
+<td align="center"><img src="assets/readme/mascot/miami-vice/sleepy.png" width="96"><br><b>sleepy</b><br><code>(－ω－)zZ</code></td>
 </tr>
 <tr>
 <td align="center"><sub>waiting for you</sub></td>
@@ -125,7 +125,7 @@ She takes her colors from your theme, and her face from how your session is goin
 </table>
 </div>
 
-In the prompt she appears as a kaomoji. On the splash screen she's drawn as real pixel art: true graphics in Ghostty, Kitty, WezTerm and iTerm2, and crisp `▀▄` half-blocks everywhere else.
+In the prompt she appears as a kaomoji. On the splash screen she's real pixel art, drawn fresh at whatever size fits your window: true graphics (with a glowing neon wordmark) in Ghostty, Kitty, WezTerm and iTerm2, and crisp `▀▄` half-blocks (with a hand-drawn pixel wordmark) everywhere else.
 
 <br>
 
@@ -180,7 +180,9 @@ A failure breaks the combo. Ctrl-C doesn't: stopping something yourself isn't a 
 
 ## 🎨 Themes
 
-Four built-in palettes. Lyra re-skins with each one.
+Five built-in palettes. **Miami Vice** is the default. Lyra, the wordmark and the wallpaper all re-skin with each one.
+
+<p align="center"><img src="assets/readme/theme-miami-vice.png" width="560" alt="miami-vice theme"><br><b>miami-vice</b> · flamingo pink, aqua and sunset gold on a neon night</p>
 
 <table>
 <tr>
@@ -199,26 +201,34 @@ lyraline theme show tokyo-neon   # preview before you commit
 lyraline theme set tokyo-neon
 ```
 
-**Make your own:** copy any file from [`themes/`](themes) to `~/.config/lyraline/themes/<name>.toml` and change the hex codes. Optional keys (`hair`, `eyes`, `skin`, `mouth`, `blush`, `clothes`) recolor Lyra herself.
+**Make your own:** copy any file from [`themes/`](themes) to `~/.config/lyraline/themes/<name>.toml` and change the hex codes. Optional keys (`hair`, `hair2`, `eyes`, `skin`, `mouth`, `blush`, `clothes`, `warm`) recolor Lyra herself and the sunset.
 
 <br>
 
 ## 🖥️ Your terminal, dressed to match
 
-`lyraline setup-terminal` writes a config for your terminal app that matches your LyraLine theme.
+`lyraline setup-terminal` writes a config for your terminal app that matches your LyraLine theme, with a synthwave sunset behind your text and a little extra line spacing.
 
-| Terminal | What you get | Graphics |
+<div align="center">
+<img src="assets/readme/background.png" width="640" alt="The miami-vice wallpaper: a striped sunset over a neon grid floor, a city skyline and palm trees">
+<br><sub>The wallpaper, drawn by LyraLine in your theme's colours (<code>lyraline background</code>).</sub>
+</div>
+
+<br>
+
+| Terminal | Background | Graphics |
 |---|---|---|
-| **Ghostty** | frosted transparent window, theme palette, optional **neon bloom + CRT scanline shader** | Kitty protocol |
-| **Kitty** | palette, blur, padding | Kitty protocol |
-| **WezTerm** | palette, blur, Kitty graphics enabled | Kitty protocol |
-| **iTerm2** | Dynamic Profile that shows up automatically | OSC 1337 |
-| **Warp** | theme YAML | half-blocks |
-| VS Code, Terminal.app, tmux, SSH | the prompt just works | half-blocks |
+| **Ghostty** | **animated**: a shader draws the sunset live (twinkling stars, scrolling sun stripes, a grid flowing towards you), only behind the text. Or the still wallpaper. | Kitty protocol |
+| **Kitty** | wallpaper, tinted | Kitty protocol |
+| **WezTerm** | wallpaper, dimmed | Kitty protocol |
+| **iTerm2** | wallpaper, blended (Dynamic Profile, loads automatically) | OSC 1337 |
+| **Warp** | wallpaper in a custom theme | half-blocks |
+| VS Code, Terminal.app, tmux, SSH | theme colours; the prompt just works | half-blocks |
 
 ```sh
 lyraline setup-terminal ghostty           # print it
-lyraline setup-terminal ghostty --write   # write it (plus the shader) and show how to include it
+lyraline setup-terminal ghostty --write   # write it (plus wallpaper and shader) and show how to include it
+lyraline background --out sunset.png      # just the wallpaper, any size
 ```
 
 <br>
@@ -246,7 +256,7 @@ How it stays fast:
 `~/.config/lyraline/config.toml`. Every key is optional.
 
 ```toml
-theme = "sakura-cyber"
+theme = "miami-vice"
 icons = "nerd"                # "plain" if you have no Nerd Font
 
 [mascot]
@@ -257,11 +267,12 @@ timeout_ms = 15               # git status budget
 dir_depth = 3                 # path segments to show
 min_duration_ms = 2000        # show command time above this
 show_time = false
+add_newline = true            # blank line between prompts
 
 [splash]
 enabled = true                # the splash on new shells
-banner = "LYRA//OS"           # A–Z, 0–9 and / - . !
-scale = 0                     # 0 = fit to width, 1 = small, 2 = big
+scale = 0                     # 0 = fit the window, 1 = small, 2 = big
+hints = true                  # command cheat-sheet (theme switching etc.)
 
 [audio]
 enabled = false
@@ -276,9 +287,10 @@ min_duration_s = 10
 | Command | |
 |---|---|
 | `lyraline splash [--mood hyped]` | Show the startup screen |
-| `lyraline mascot [--scale 2]` | Preview all five moods in your terminal |
+| `lyraline mascot [--size 32]` | Preview all five moods in your terminal |
 | `lyraline mascot --export ./art` | Save each mood as a PNG, plus an animated GIF |
 | `lyraline stats` | Your character sheet |
+| `lyraline background [--out FILE] [--size 2560x1600]` | Write the theme's sunset wallpaper |
 | `lyraline theme list \| show <name> \| set <name>` | Browse and switch themes |
 | `lyraline setup-terminal <ghostty\|kitty\|wezterm\|iterm2\|warp> [--write]` | Matching terminal config |
 | `lyraline init <zsh\|bash\|fish>` | Print the shell hook |
@@ -304,7 +316,8 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 ## 🗺️ Roadmap
 
 - [x] Powerline prompt, splash screen, XP, combos and moods
-- [x] Four themes and custom themes
+- [x] Five themes (Miami Vice by default) and custom themes
+- [x] Hi-bit mascot, neon wordmark, sunset wallpapers and an animated Ghostty background
 - [x] Terminal configs for Ghostty, Kitty, WezTerm, iTerm2 and Warp
 - [ ] Bring your own sprite (PNG packs for custom mascots)
 - [ ] Achievements (*First Blood*, *Night Owl*, *Green Wall*…)
@@ -319,7 +332,7 @@ Ideas welcome. [Open an issue](https://github.com/abhilash-asokan/lyraline/issue
 
 ```sh
 cargo test                     # unit tests
-cargo run -- mascot --scale 2  # see your changes
+cargo run -- mascot --size 32  # see your changes
 scripts/readme-art/gen.sh      # regenerate every README image from real output
 ```
 
@@ -328,11 +341,13 @@ scripts/readme-art/gen.sh      # regenerate every README image from real output
 
 Every image in this README is real LyraLine output, rendered by `scripts/readme-art/gen.sh`. If you change how something looks, regenerate the images and they'll stay accurate.
 
+The neon wordmark is traced from [Yellowtail](https://fonts.google.com/specimen/Yellowtail) (Apache 2.0) and [Michroma](https://fonts.google.com/specimen/Michroma) (OFL 1.1) by `scripts/logo/render-logo.mjs`.
+
 <br>
 
 <div align="center">
 
-<img src="assets/readme/mascot/sakura-cyber/happy.png" width="56"><br>
+<img src="assets/readme/mascot/miami-vice/happy.png" width="56"><br>
 <sub>MIT licensed · made with ♥ and a lot of non-zero exit codes</sub>
 
 </div>

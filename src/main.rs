@@ -1,6 +1,8 @@
+mod background;
 mod color;
 mod config;
 mod graphics;
+mod logo;
 mod prompt;
 mod rpg;
 mod segments;
@@ -59,8 +61,9 @@ enum Cmd {
     Mascot {
         #[arg(long)]
         mood: Option<String>,
-        #[arg(long, default_value_t = 1)]
-        scale: usize,
+        /// Sprite width in pixels (she keeps her proportions)
+        #[arg(long, default_value_t = 24)]
+        size: usize,
         /// Write <mood>.png for each mood plus an animated moods.gif into this folder
         #[arg(long, value_name = "DIR")]
         export: Option<PathBuf>,
@@ -77,6 +80,15 @@ enum Cmd {
         /// Write the files instead of printing them
         #[arg(long)]
         write: bool,
+    },
+    /// Write the synthwave wallpaper for the current theme as a PNG
+    Background {
+        /// Output file
+        #[arg(long, default_value = "lyraline-background.png")]
+        out: PathBuf,
+        /// Size as WIDTHxHEIGHT
+        #[arg(long, default_value = "2560x1600")]
+        size: String,
     },
     /// Show your developer RPG stats
     Stats,
@@ -179,11 +191,11 @@ fn main() {
             splash::print(&cfg, &cfg.theme(), &state, mood, now);
         }
 
-        Cmd::Mascot { mood, scale, export } => {
+        Cmd::Mascot { mood, size, export } => {
             let cfg = Config::load();
             let theme = cfg.theme();
             if let Some(dir) = export {
-                match graphics::export_mascot(&theme, &dir, (scale.max(1) * 16) as u32) {
+                match graphics::export_mascot(&theme, &dir, size.max(56), 6) {
                     Ok(files) => {
                         for f in files {
                             println!("wrote {}", f.display());
@@ -202,9 +214,9 @@ fn main() {
             };
             let sprites: Vec<Vec<String>> = moods
                 .iter()
-                .map(|m| graphics::halfblock(&graphics::scale(&sprites::render(*m, &theme), scale)))
+                .map(|m| graphics::halfblock(&sprites::render(*m, &theme, size.max(8))))
                 .collect();
-            let w = sprites::WIDTH * scale.max(1);
+            let w = size.max(8);
             println!();
             for row in 0..sprites[0].len() {
                 let line: Vec<&str> = sprites.iter().map(|s| s[row].as_str()).collect();
@@ -275,6 +287,25 @@ fn main() {
                 }
             } else {
                 print!("{}", terminals::snippet(terminal, &theme));
+            }
+        }
+
+        Cmd::Background { out, size } => {
+            let theme = Config::load().theme();
+            let (w, h) = size
+                .split_once('x')
+                .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+                .filter(|(w, h)| (64..=8192).contains(w) && (64..=8192).contains(h))
+                .unwrap_or_else(|| {
+                    eprintln!("lyraline: --size wants WIDTHxHEIGHT, e.g. 2560x1600");
+                    std::process::exit(2);
+                });
+            match std::fs::write(&out, background::png(&theme, w, h)) {
+                Ok(()) => println!("wrote {}", out.display()),
+                Err(e) => {
+                    eprintln!("lyraline: {}: {e}", out.display());
+                    std::process::exit(1);
+                }
             }
         }
 

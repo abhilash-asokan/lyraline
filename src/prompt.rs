@@ -34,7 +34,8 @@ impl Icons {
     pub fn new(set: IconSet) -> Icons {
         match set {
             IconSet::Nerd => Icons {
-                sep: "\u{e0b0}",
+                // Pills: segments butt together, rounded caps only at the ends.
+                sep: "",
                 cap_l: "\u{e0b6}",
                 cap_r: "\u{e0b4}",
                 folder: "\u{f07b} ",
@@ -175,9 +176,17 @@ pub fn render(
 
     // 1. Mascot + level
     let (_, _, frac) = state.progress();
+    let leveled = outcome.and_then(|o| o.level_up).is_some();
+    let (mbg, mfg) = match mood {
+        _ if leveled => (p.accent, p.void),
+        Mood::Shocked => (p.danger, p.void),
+        Mood::Happy | Mood::Hyped => (p.primary, p.void),
+        Mood::Idle => (p.hair2.unwrap_or(p.primary.darken(0.3)), p.text),
+        Mood::Sleepy => (p.surface.lighten(0.15), p.text),
+    };
     segs.push(Seg {
-        bg: if mood == Mood::Shocked { p.danger } else { p.primary },
-        fg: p.void,
+        bg: mbg,
+        fg: mfg,
         text: format!(" {} LV{} {} ", mood.kaomoji(), state.level(), xp_bar(frac, 5, '▰', '▱')),
         bold: true,
     });
@@ -191,7 +200,7 @@ pub fn render(
     if let Some(g) = &col.git {
         let dirty = g.status.as_ref().map(|s| s.dirty()).unwrap_or(false);
         segs.push(Seg {
-            bg: if dirty { p.accent } else { p.secondary },
+            bg: if dirty { p.warm.unwrap_or(p.accent) } else { p.secondary },
             fg: p.void,
             text: git_text(g, &ic),
             bold: false,
@@ -250,6 +259,9 @@ pub fn render(
     }
 
     let mut out = String::new();
+    if cfg.prompt.add_newline {
+        out += "\n";
+    }
     out += &sh.wrap(&p.muted.fg());
     out += "╭─";
     out += &powerline(&segs, sh, &ic);
@@ -259,7 +271,7 @@ pub fn render(
     out += &sh.wrap(&format!("{RESET}{}", p.muted.fg()));
     out += "╰─ ";
     let (filled, total) = state.hearts();
-    out += &sh.wrap(&p.danger.fg());
+    out += &sh.wrap(&p.primary.fg());
     out += &ic.heart.repeat(filled);
     out += &sh.wrap(&p.muted.fg());
     out += &ic.heart_empty.repeat(total - filled);

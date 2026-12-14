@@ -4,9 +4,13 @@ use crate::color::Rgb;
 use crate::config::{config_dir, home_dir, Theme};
 use std::path::PathBuf;
 
-pub const SHADER: &str = include_str!("../assets/shaders/cyber-bloom.glsl");
+const SHADER: &str = include_str!("../assets/shaders/synthwave.glsl");
 const FONT: &str = "Terminess Nerd Font";
 const FONT_SIZE: u32 = 17;
+/// Extra line spacing so the prompt and splash breathe.
+const LINE_HEIGHT: f32 = 1.15;
+/// Wallpaper size; terminals scale it to the window.
+const BG_SIZE: (u32, u32) = (2560, 1600);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Terminal {
@@ -41,7 +45,32 @@ pub fn ansi16(t: &Theme) -> [Rgb; 16] {
 const NAMES: [&str; 8] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
 
 fn shader_path() -> PathBuf {
-    config_dir().join("shaders").join("cyber-bloom.glsl")
+    config_dir().join("shaders").join("synthwave.glsl")
+}
+
+/// Where the theme's wallpaper is written.
+pub fn background_path(t: &Theme) -> PathBuf {
+    config_dir().join("backgrounds").join(format!("{}.png", t.name))
+}
+
+fn vec3(c: Rgb) -> String {
+    format!("{:.3}, {:.3}, {:.3}", c.0 as f32 / 255.0, c.1 as f32 / 255.0, c.2 as f32 / 255.0)
+}
+
+/// The synthwave shader with the theme's colours filled in.
+pub fn shader(t: &Theme) -> String {
+    let p = &t.colors;
+    let warm = p.warm.unwrap_or(p.accent.mix(p.primary, 0.5));
+    let purple = p.hair2.unwrap_or(p.primary.mix(p.surface, 0.6));
+    SHADER
+        .replace("@BG@", &vec3(p.void))
+        .replace("@NIGHT@", &vec3(p.void.darken(0.55)))
+        .replace("@PURPLE@", &vec3(purple))
+        .replace("@PINK@", &vec3(p.primary))
+        .replace("@WARM@", &vec3(warm))
+        .replace("@GOLD@", &vec3(p.accent))
+        .replace("@CYAN@", &vec3(p.secondary))
+        .replace("@DIM@", "0.42")
 }
 
 pub fn snippet(term: Terminal, t: &Theme) -> String {
@@ -58,11 +87,18 @@ pub fn snippet(term: Terminal, t: &Theme) -> String {
                  background-opacity = 0.88\nbackground-blur = 20\n\
                  macos-titlebar-style = transparent\n\
                  window-padding-x = 14\nwindow-padding-y = 10\n\
+                 adjust-cell-height = {lh}%\n\
                  {pal}\
-                 # Neon bloom + scanlines (write it with --write):\n\
+                 # Animated synthwave sunset behind the text (write it with --write):\n\
                  custom-shader = {shader}\n\
-                 # Pixel-art wallpaper (Ghostty 1.2+):\n\
-                 # background-image = ~/Pictures/pixel-city.png\n",
+                 custom-shader-animation = always\n\
+                 # Prefer a still picture (lighter on battery)? Comment the two lines\n\
+                 # above and use these instead (Ghostty 1.2+):\n\
+                 # background-image = {bgimg}\n\
+                 # background-image-opacity = 0.35\n\
+                 # background-image-fit = cover\n",
+                lh = ((LINE_HEIGHT - 1.0) * 100.0).round(),
+                bgimg = background_path(t).display(),
                 name = t.name,
                 bg = p.void.hex(),
                 fg = p.text.hex(),
@@ -78,7 +114,11 @@ pub fn snippet(term: Terminal, t: &Theme) -> String {
                  font_family {FONT}\nfont_size {FONT_SIZE}\n\
                  background {bg}\nforeground {fg}\ncursor {cur}\nselection_background {sel}\n\
                  background_opacity 0.88\nbackground_blur 20\n\
-                 macos_titlebar_color background\nwindow_padding_width 12\n{pal}",
+                 macos_titlebar_color background\nwindow_padding_width 12\n\
+                 modify_font cell_height {lh}%\n\
+                 background_image {bgimg}\nbackground_image_layout cscaled\nbackground_tint 0.7\n{pal}",
+                lh = (LINE_HEIGHT * 100.0).round(),
+                bgimg = background_path(t).display(),
                 name = t.name,
                 bg = p.void.hex(),
                 fg = p.text.hex(),
@@ -98,6 +138,8 @@ pub fn snippet(term: Terminal, t: &Theme) -> String {
                  config.macos_window_background_blur = 20\n\
                  config.window_decorations = 'RESIZE'\n\
                  config.enable_kitty_graphics = true\n\
+                 config.line_height = {LINE_HEIGHT}\n\
+                 config.background = {{\n  {{ source = {{ File = '{bgimg}' }}, width = 'Cover', height = 'Cover',\n    horizontal_align = 'Center', vertical_align = 'Middle', hsb = {{ brightness = 0.35 }} }},\n}}\n\
                  config.colors = {{\n  background = '{bg}',\n  foreground = '{fg}',\n  cursor_bg = '{cur}',\n  selection_bg = '{sel}',\n  ansi = {{ {n} }},\n  brights = {{ {b} }},\n}}\n\
                  return config\n",
                 name = t.name,
@@ -106,7 +148,8 @@ pub fn snippet(term: Terminal, t: &Theme) -> String {
                 cur = p.primary.hex(),
                 sel = p.surface.hex(),
                 n = list(0..8),
-                b = list(8..16)
+                b = list(8..16),
+                bgimg = background_path(t).display()
             )
         }
         Terminal::Warp => {
@@ -117,6 +160,7 @@ pub fn snippet(term: Terminal, t: &Theme) -> String {
                 "# LyraLine · {name} for Warp (~/.warp/themes/lyraline-{name}.yaml)\n\
                  # Also enable: Settings → Appearance → Prompt → \"Shell prompt (PS1)\"\n\
                  name: LyraLine {name}\naccent: '{acc}'\nbackground: '{bg}'\nforeground: '{fg}'\ndetails: darker\n\
+                 background_image:\n  path: lyraline-{name}.png\n  opacity: 45\n\
                  terminal_colors:\n  normal:\n{n}  bright:\n{b}",
                 name = t.name,
                 acc = p.primary.hex(),
@@ -146,6 +190,10 @@ pub fn snippet(term: Terminal, t: &Theme) -> String {
                 "Transparency": 0.12,
                 "Blur": true,
                 "Blur Radius": 20,
+                "Vertical Spacing": LINE_HEIGHT,
+                "Background Image Location": background_path(t).display().to_string(),
+                "Background Image Mode": 2,
+                "Blend": 0.35,
             });
             for (i, c) in a.iter().enumerate() {
                 prof[format!("Ansi {i} Color")] = color(*c);
@@ -189,12 +237,26 @@ pub fn write(term: Terminal, t: &Theme) -> std::io::Result<Vec<PathBuf>> {
     };
     std::fs::write(&path, body)?;
     written.push(path);
+
+    let png = crate::background::png(t, BG_SIZE.0, BG_SIZE.1);
+    let bg = background_path(t);
+    if let Some(d) = bg.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(&bg, &png)?;
+    written.push(bg);
+    if term == Terminal::Warp {
+        // Warp resolves the picture relative to its themes folder.
+        let w = home_dir().join(format!(".warp/themes/lyraline-{}.png", t.name));
+        std::fs::write(&w, &png)?;
+        written.push(w);
+    }
     if term == Terminal::Ghostty {
         let sp = shader_path();
         if let Some(d) = sp.parent() {
             std::fs::create_dir_all(d)?;
         }
-        std::fs::write(&sp, SHADER)?;
+        std::fs::write(&sp, shader(t))?;
         written.push(sp);
     }
     Ok(written)
@@ -207,6 +269,7 @@ mod tests {
     #[test]
     fn every_terminal_renders() {
         let t = Theme::builtin("sakura-cyber").unwrap();
+        assert!(!shader(&t).contains('@'), "every shader placeholder filled");
         for term in [Terminal::Ghostty, Terminal::Wezterm, Terminal::Kitty, Terminal::Iterm2, Terminal::Warp] {
             let s = snippet(term, &t);
             assert!(s.contains("#13111C") || s.contains("0.07"), "{term:?}");

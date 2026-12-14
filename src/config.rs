@@ -2,7 +2,10 @@ use crate::color::Rgb;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+pub const DEFAULT_THEME: &str = "miami-vice";
+
 const BUILTIN: &[(&str, &str)] = &[
+    ("miami-vice", include_str!("../themes/miami-vice.toml")),
     ("sakura-cyber", include_str!("../themes/sakura-cyber.toml")),
     ("tokyo-neon", include_str!("../themes/tokyo-neon.toml")),
     ("mecha-hud", include_str!("../themes/mecha-hud.toml")),
@@ -27,6 +30,10 @@ pub struct Palette {
     pub mouth: Option<Rgb>,
     pub blush: Option<Rgb>,
     pub clothes: Option<Rgb>,
+    /// Second hair colour for the gradient (falls back to a darker `hair`).
+    pub hair2: Option<Rgb>,
+    /// Sunset orange used between accent and primary in gradients.
+    pub warm: Option<Rgb>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -58,7 +65,7 @@ impl Theme {
                 Err(e) => eprintln!("lyraline: theme {}: {e}", user.display()),
             }
         }
-        Theme::builtin(name).unwrap_or_else(|| Theme::builtin("sakura-cyber").expect("default theme"))
+        Theme::builtin(name).unwrap_or_else(|| Theme::builtin(DEFAULT_THEME).expect("default theme"))
     }
 
     pub fn list() -> Vec<(String, String, bool)> {
@@ -111,11 +118,13 @@ pub struct PromptCfg {
     pub dir_depth: usize,
     pub min_duration_ms: u64,
     pub show_time: bool,
+    /// Blank line before each prompt, so commands breathe.
+    pub add_newline: bool,
 }
 
 impl Default for PromptCfg {
     fn default() -> Self {
-        PromptCfg { timeout_ms: 15, dir_depth: 3, min_duration_ms: 2000, show_time: false }
+        PromptCfg { timeout_ms: 15, dir_depth: 3, min_duration_ms: 2000, show_time: false, add_newline: true }
     }
 }
 
@@ -123,14 +132,15 @@ impl Default for PromptCfg {
 #[serde(default)]
 pub struct SplashCfg {
     pub enabled: bool,
-    pub banner: String,
-    /// 0 = pick automatically from terminal width; 1 or 2 forces a sprite size.
+    /// 0 = pick automatically from terminal size; 1 (small) or 2 (large) forces a sprite size.
     pub scale: u32,
+    /// Show the short command cheat-sheet (theme switching etc.) on the splash.
+    pub hints: bool,
 }
 
 impl Default for SplashCfg {
     fn default() -> Self {
-        SplashCfg { enabled: true, banner: "LYRA//OS".into(), scale: 0 }
+        SplashCfg { enabled: true, scale: 0, hints: true }
     }
 }
 
@@ -161,7 +171,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            theme: "sakura-cyber".into(),
+            theme: DEFAULT_THEME.into(),
             icons: IconSet::Nerd,
             mascot: MascotCfg::default(),
             prompt: PromptCfg::default(),

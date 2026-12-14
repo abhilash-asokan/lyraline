@@ -3,16 +3,6 @@ use base64::Engine;
 
 pub type Pixels = Vec<Vec<Option<Rgb>>>;
 
-pub fn scale(p: &Pixels, s: usize) -> Pixels {
-    let s = s.max(1);
-    p.iter()
-        .flat_map(|row| {
-            let wide: Vec<Option<Rgb>> = row.iter().flat_map(|c| std::iter::repeat(*c).take(s)).collect();
-            std::iter::repeat(wide).take(s)
-        })
-        .collect()
-}
-
 /// Two pixel rows per terminal row using ▀/▄ with truecolor fg/bg.
 /// Every returned line is exactly `width` visible columns.
 pub fn halfblock(p: &Pixels) -> Vec<String> {
@@ -39,11 +29,6 @@ pub fn halfblock(p: &Pixels) -> Vec<String> {
     lines
 }
 
-pub fn cell_size(p: &Pixels) -> (usize, usize) {
-    let w = p.first().map(|r| r.len()).unwrap_or(0);
-    (w, p.len().div_ceil(2))
-}
-
 /// Nearest-neighbour upscale to a crisp PNG, `px` image pixels per sprite pixel.
 pub fn to_png(p: &Pixels, px: u32) -> Vec<u8> {
     let h = p.len() as u32;
@@ -67,10 +52,12 @@ pub fn to_png(p: &Pixels, px: u32) -> Vec<u8> {
     out.into_inner()
 }
 
-/// PNG per mood + an animated GIF cycling through them, `px` image pixels per sprite pixel.
+/// PNG per mood + an animated GIF cycling through them: an `n`-wide sprite,
+/// `px` image pixels per sprite pixel.
 pub fn export_mascot(
     theme: &crate::config::Theme,
     dir: &std::path::Path,
+    n: usize,
     px: u32,
 ) -> Result<Vec<std::path::PathBuf>, Box<dyn std::error::Error>> {
     use crate::rpg::Mood;
@@ -81,7 +68,7 @@ pub fn export_mascot(
     let mut written = Vec::new();
     let mut frames = Vec::new();
     for m in Mood::ALL {
-        let png = to_png(&crate::sprites::render(m, theme), px);
+        let png = to_png(&crate::sprites::render(m, theme, n), px);
         let path = dir.join(format!("{}.png", m.name()));
         std::fs::write(&path, &png)?;
         written.push(path);
@@ -135,15 +122,6 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].contains('▀'));
         assert!(lines[0].contains('█'));
-        assert_eq!(cell_size(&p), (3, 2));
-    }
-
-    #[test]
-    fn scale_doubles() {
-        let p: Pixels = vec![vec![None, Some(Rgb(1, 2, 3))]];
-        let s = scale(&p, 2);
-        assert_eq!(s.len(), 2);
-        assert_eq!(s[0].len(), 4);
     }
 
     #[test]

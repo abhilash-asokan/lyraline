@@ -1,90 +1,20 @@
 use crate::color::{Rgb, BOLD, RESET};
 use crate::config::{Config, IconSet, Theme};
 use crate::graphics;
-use crate::prompt::xp_bar;
 use crate::rpg::{Mood, State};
 use crate::segments::{git, system};
+use crate::logo;
 use crate::sprites;
 use crate::terminal_caps::{self, Graphics};
 use std::io::Write;
 use std::sync::mpsc;
 use std::time::Duration;
 
-const GAP: usize = 3;
-const RIGHT_W: usize = 50;
-
-fn glyph(c: char) -> [&'static str; 5] {
-    match c.to_ascii_uppercase() {
-        'A' => [".###.", "#...#", "#####", "#...#", "#...#"],
-        'B' => ["####.", "#...#", "####.", "#...#", "####."],
-        'C' => [".####", "#....", "#....", "#....", ".####"],
-        'D' => ["####.", "#...#", "#...#", "#...#", "####."],
-        'E' => ["#####", "#....", "####.", "#....", "#####"],
-        'F' => ["#####", "#....", "####.", "#....", "#...."],
-        'G' => [".####", "#....", "#..##", "#...#", ".###."],
-        'H' => ["#...#", "#...#", "#####", "#...#", "#...#"],
-        'I' => ["###", ".#.", ".#.", ".#.", "###"],
-        'J' => ["..###", "...#.", "...#.", "#..#.", ".##.."],
-        'K' => ["#...#", "#..#.", "###..", "#..#.", "#...#"],
-        'L' => ["#....", "#....", "#....", "#....", "#####"],
-        'M' => ["#...#", "##.##", "#.#.#", "#...#", "#...#"],
-        'N' => ["#...#", "##..#", "#.#.#", "#..##", "#...#"],
-        'O' => [".###.", "#...#", "#...#", "#...#", ".###."],
-        'P' => ["####.", "#...#", "####.", "#....", "#...."],
-        'Q' => [".###.", "#...#", "#.#.#", "#..#.", ".##.#"],
-        'R' => ["####.", "#...#", "####.", "#..#.", "#...#"],
-        'S' => [".####", "#....", ".###.", "....#", "####."],
-        'T' => ["#####", "..#..", "..#..", "..#..", "..#.."],
-        'U' => ["#...#", "#...#", "#...#", "#...#", ".###."],
-        'V' => ["#...#", "#...#", "#...#", ".#.#.", "..#.."],
-        'W' => ["#...#", "#...#", "#.#.#", "##.##", "#...#"],
-        'X' => ["#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
-        'Y' => ["#...#", ".#.#.", "..#..", "..#..", "..#.."],
-        'Z' => ["#####", "...#.", "..#..", ".#...", "#####"],
-        '0' => [".###.", "#..##", "#.#.#", "##..#", ".###."],
-        '1' => [".#.", "##.", ".#.", ".#.", "###"],
-        '2' => ["####.", "....#", ".###.", "#....", "#####"],
-        '3' => ["####.", "....#", ".###.", "....#", "####."],
-        '4' => ["#..#.", "#..#.", "#####", "...#.", "...#."],
-        '5' => ["#####", "#....", "####.", "....#", "####."],
-        '6' => [".###.", "#....", "####.", "#...#", ".###."],
-        '7' => ["#####", "....#", "...#.", "..#..", "..#.."],
-        '8' => [".###.", "#...#", ".###.", "#...#", ".###."],
-        '9' => [".###.", "#...#", ".####", "....#", ".###."],
-        '/' => ["....#", "...#.", "..#..", ".#...", "#...."],
-        '-' => [".....", ".....", "#####", ".....", "....."],
-        '.' => [".", ".", ".", ".", "#"],
-        '!' => ["#", "#", "#", ".", "#"],
-        _ => ["..", "..", "..", "..", ".."],
-    }
-}
-
-/// Chunky block-font banner with a left→right gradient between two colors.
-pub fn banner(text: &str, from: Rgb, to: Rgb) -> (Vec<String>, usize) {
-    let glyphs: Vec<[&str; 5]> = text.chars().map(glyph).collect();
-    let width: usize = glyphs.iter().map(|g| g[0].len() + 1).sum::<usize>().saturating_sub(1);
-    let mut rows = vec![String::new(); 5];
-    for (r, row) in rows.iter_mut().enumerate() {
-        let mut x = 0usize;
-        for (gi, g) in glyphs.iter().enumerate() {
-            for ch in g[r].chars() {
-                if ch == '#' {
-                    let t = if width > 1 { x as f32 / (width - 1) as f32 } else { 0.0 };
-                    row.push_str(&format!("{}█", from.mix(to, t).fg()));
-                } else {
-                    row.push(' ');
-                }
-                x += 1;
-            }
-            if gi + 1 < glyphs.len() {
-                row.push(' ');
-                x += 1;
-            }
-        }
-        row.push_str(RESET);
-    }
-    (rows, width)
-}
+const GAP: usize = 4;
+/// Text column width the layout plans for.
+const RIGHT_W: usize = 72;
+/// Wordmark width in columns.
+const LOGO_COLS: usize = 46;
 
 /// Run a probe on its own thread; the caller decides how long to wait on it.
 fn spawn_probe<T: Send + 'static>(f: impl FnOnce() -> Option<T> + Send + 'static) -> mpsc::Receiver<Option<T>> {
@@ -101,13 +31,67 @@ fn heat_color(n: u32, max: u32, t: &Theme) -> Rgb {
         return p.surface;
     }
     let f = n as f32 / max.max(1) as f32;
-    p.surface.mix(p.success, 0.35 + 0.65 * f)
+    let warm = p.warm.unwrap_or(p.accent.mix(p.primary, 0.5));
+    if f < 0.5 {
+        p.surface.mix(p.primary, 0.35 + f * 1.3)
+    } else if f < 0.85 {
+        p.primary.mix(warm, (f - 0.5) / 0.35)
+    } else {
+        warm.mix(p.accent, (f - 0.85) / 0.15)
+    }
+}
+
+/// XP bar as a pink → orange → gold gradient of ▰, the rest ▱.
+fn gradient_bar(frac: f32, width: usize, t: &Theme) -> String {
+    let p = &t.colors;
+    let warm = p.warm.unwrap_or(p.accent.mix(p.primary, 0.5));
+    let n = ((frac.clamp(0.0, 1.0) * width as f32).round() as usize).min(width);
+    let mut s = String::new();
+    for i in 0..n {
+        let x = i as f32 / (width.max(2) - 1) as f32;
+        let c = if x < 0.5 { p.primary.mix(warm, x * 2.0) } else { warm.mix(p.accent, (x - 0.5) * 2.0) };
+        s += &format!("{}▰", c.fg());
+    }
+    s += &format!("{}{}", p.surface.lighten(0.12).fg(), "▱".repeat(width - n));
+    s + RESET
+}
+
+/// A two-line cheat-sheet of the commands people reach for most.
+fn command_hints(theme: &Theme) -> Vec<String> {
+    let p = &theme.colors;
+    let others = Theme::list().len().saturating_sub(1);
+    let dot = format!("{}  ·  ", p.muted.fg());
+    let cmd = |c: &str| format!("{}{c}", p.secondary.fg());
+    let arg = |a: &str| format!("{}{a}", p.muted.fg());
+    vec![
+        format!(
+            "{}{:<12}{}{BOLD}{}{RESET}{}  ({others} more){dot}{} {}",
+            p.muted.fg(),
+            "theme",
+            p.primary.fg(),
+            theme.name,
+            p.muted.fg(),
+            cmd("lyraline theme set"),
+            arg("<name>"),
+        ) + RESET,
+        format!(
+            "{}{:<12}{}{dot}{}{dot}{}{dot}{}",
+            p.muted.fg(),
+            "commands",
+            cmd("theme list"),
+            cmd("stats"),
+            cmd("mascot"),
+            cmd("--help"),
+        ) + RESET,
+    ]
 }
 
 pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) -> String {
     let p = &theme.colors;
     let nerd = cfg.icons == IconSet::Nerd;
     let cwd = std::env::current_dir().unwrap_or_default();
+    let gfx = terminal_caps::graphics();
+    let width = terminal_caps::width();
 
     // Slow-ish probes in parallel, each with a ceiling.
     let batt_rx = spawn_probe(system::battery);
@@ -116,9 +100,21 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
     let chip = system::chip().unwrap_or_else(|| "unknown chip".into());
     let mem = system::memory_gb();
 
+    let wide = width >= 22 + GAP + RIGHT_W + 4;
+    let logo_cols = LOGO_COLS;
+
+    // Text column. The wordmark sits on top: an image on graphics terminals
+    // (drawn later, rows reserved here), shaded half-blocks elsewhere.
     let mut right: Vec<String> = Vec::new();
-    let (ban, _) = banner(&cfg.splash.banner, p.primary, p.secondary);
-    right.extend(ban);
+    let logo_img = if gfx == Graphics::HalfBlock { None } else { Some(logo::png(theme, 160)) };
+    let logo_img_rows = logo_img
+        .as_ref()
+        .map(|(_, w, h)| ((logo_cols as f32 * *h as f32 / *w as f32) / terminal_caps::cell_aspect()).round().max(2.0) as usize)
+        .unwrap_or(0);
+    let logo_lines = if gfx == Graphics::HalfBlock { logo::halfblock(theme) } else { Vec::new() };
+    let logo_rows = if gfx == Graphics::HalfBlock { logo_lines.len() } else { logo_img_rows };
+    right.extend(logo_lines);
+    right.resize(logo_rows, String::new());
     right.push(String::new());
 
     let local = crate::time::local(now);
@@ -130,20 +126,19 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
     };
     let user = std::env::var("USER").unwrap_or_else(|_| "dev".into());
     right.push(format!(
-        "{}{}lyraline v{}{} · {greet}, {}{user}{}",
+        "{}v{} · {greet}, {}{BOLD}{user}{RESET}",
         p.muted.fg(),
-        BOLD,
         env!("CARGO_PKG_VERSION"),
-        RESET.to_owned() + &p.muted.fg(),
         p.primary.fg(),
-        RESET
     ));
+    right.push(String::new());
 
-    // System line
+    // System line.
     let batt = batt_rx.recv_timeout(Duration::from_millis(150)).ok().flatten();
-    let mut sys = format!("{}{} {chip}", p.secondary.fg(), if nerd { "\u{f179}" } else { "cpu" });
+    let sep = format!("{}   ", RESET);
+    let mut sys = format!("{}{}  {}{chip}", p.secondary.fg(), if nerd { "\u{f2db}" } else { "cpu" }, p.text.fg());
     if let Some(m) = mem {
-        sys += &format!("{}  ·  {}{} {m} GB", p.muted.fg(), p.secondary.fg(), if nerd { "\u{f2db}" } else { "mem" });
+        sys += &format!("{sep}{}{}  {}{m} GB", p.primary.fg(), if nerd { "\u{f035b}" } else { "mem" }, p.text.fg());
     }
     if let Some((pct, ac)) = batt {
         let icon = if !nerd {
@@ -160,37 +155,41 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
             "\u{f244}"
         };
         let c = if pct <= 15 && !ac { p.danger } else { p.success };
-        sys += &format!("{}  ·  {}{icon} {pct}%", p.muted.fg(), c.fg());
+        sys += &format!("{sep}{}{icon}  {}{pct}%", c.fg(), p.text.fg());
     }
-    sys += &format!("{}  ·  {}", p.muted.fg(), terminal_caps::name());
     right.push(sys + RESET);
-
-    // Level + XP bar
-    let (into, need, frac) = state.progress();
-    let bar = xp_bar(frac, 18, '█', '░');
-    let filled = bar.chars().filter(|c| *c == '█').count();
     right.push(format!(
-        "{}{BOLD}LV {}{RESET}  {}{}{}{}{RESET}  {}{:>3}%  {into}/{need} xp{RESET}",
+        "{}{}  {}{}{RESET}",
+        p.warm.unwrap_or(p.accent).fg(),
+        if nerd { "\u{f489}" } else { ">_" },
+        p.text.fg(),
+        terminal_caps::name()
+    ));
+    right.push(String::new());
+
+    // Level + XP bar.
+    let (into, need, frac) = state.progress();
+    right.push(format!(
+        "{}{BOLD}{} LV {}{RESET}  {}  {}{into}/{need} xp · {}%{RESET}",
         p.accent.fg(),
+        if nerd { "\u{f005}" } else { "*" },
         state.level(),
-        p.primary.fg(),
-        "█".repeat(filled),
-        p.surface.lighten(0.08).fg(),
-        "█".repeat(18 - filled),
+        gradient_bar(frac, 24, theme),
         p.muted.fg(),
         (frac * 100.0).round() as u32
     ));
 
-    // Combo + HP
+    // HP + combo.
     let (filled, total) = state.hearts();
-    let (h, he) = if nerd { ("\u{f004}", "\u{f08a}") } else { ("♥", "♡") };
+    let (h, he) = if nerd { ("\u{f004} ", "\u{f08a} ") } else { ("♥ ", "♡ ") };
     right.push(format!(
-        "{}{}{}{}  {}combo {}{BOLD}{}x{RESET}{}  ·  best {}  ·  {} cmds{RESET}",
-        p.danger.fg(),
+        "{}{}{}{}  {}{} combo {}{BOLD}{}x{RESET}{}   best {}   {} cmds{RESET}",
+        p.primary.fg(),
         h.repeat(filled),
-        p.muted.fg(),
+        p.surface.lighten(0.2).fg(),
         he.repeat(total - filled),
-        p.muted.fg(),
+        p.warm.unwrap_or(p.danger).fg(),
+        if nerd { "\u{f06d}" } else { "" },
         p.accent.fg(),
         state.combo,
         p.muted.fg(),
@@ -216,69 +215,81 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
     };
     let max = counts.iter().copied().max().unwrap_or(0);
     let days = ["S", "M", "T", "W", "T", "F", "S"];
-    let mut heads = format!("{}{:<11}", p.muted.fg(), label);
-    let mut cells = format!("{}{:<11}", p.muted.fg(), format!("{} total", counts.iter().sum::<u32>()));
+    let mut heads = format!("{}{:<12}", p.muted.fg(), label);
+    let mut cells = format!("{}{:<12}", p.muted.fg(), format!("{} total", counts.iter().sum::<u32>()));
     for i in 0..7 {
         let wday = (local.wday as i64 - 6 + i as i64).rem_euclid(7) as usize;
-        heads += &format!("{} ", days[wday]);
-        cells += &format!("{}■ ", heat_color(counts[i], max, theme).fg());
+        heads += &format!("{:<3}", days[wday]);
+        cells += &format!("{}██ ", heat_color(counts[i], max, theme).fg());
     }
     right.push(heads + RESET);
     right.push(cells + RESET);
     right.push(String::new());
 
+    if cfg.splash.hints {
+        right.extend(command_hints(theme));
+        right.push(String::new());
+    }
+
     right.push(format!(
-        "{}{}{}{RESET}{} “{}”{RESET}",
+        "{}{BOLD}{}{RESET}  {}“{}”{RESET}",
         p.primary.fg(),
-        BOLD,
         cfg.mascot.name,
         p.text.fg(),
         mood.quip(now as u64)
     ));
 
-    // Pick sprite size for the available width.
-    let width = terminal_caps::width();
-    let base = sprites::render(mood, theme);
-    let scale = match cfg.splash.scale {
-        1 | 2 => cfg.splash.scale as usize,
-        _ if width >= sprites::WIDTH * 2 + GAP + RIGHT_W => 2,
-        _ if width >= sprites::WIDTH + GAP + RIGHT_W => 1,
-        _ => 0,
-    };
-
     let mut out = String::from("\n");
-    if scale == 0 {
+    if !wide {
+        // Narrow window: text column only (wordmark as half-blocks).
+        if gfx != Graphics::HalfBlock {
+            let lines = logo::halfblock(theme);
+            right.splice(0..logo_rows, lines);
+        }
         for l in &right {
             out += &format!("  {l}\n");
         }
         out.push('\n');
         return out;
     }
-    let px = graphics::scale(&base, scale);
-    let (cols, rows) = graphics::cell_size(&px);
-    let pad = rows.saturating_sub(right.len()) / 2;
-    let line_at = |i: usize| -> &str { if i >= pad { right.get(i - pad).map(|s| s.as_str()).unwrap_or("") } else { "" } };
-    let total_rows = rows.max(right.len());
 
-    match terminal_caps::graphics() {
+    let total_rows = right.len();
+    let line_at = |i: usize| -> &str { right.get(i).map(|s| s.as_str()).unwrap_or("") };
+    match gfx {
         Graphics::HalfBlock => {
-            let left = graphics::halfblock(&px);
-            for i in 0..total_rows {
-                // Centre a short sprite against a taller text column.
-                let top = right.len().saturating_sub(rows) / 2;
-                let l = i.checked_sub(top).and_then(|j| left.get(j)).cloned().unwrap_or_else(|| " ".repeat(cols));
+            // Mascot as half-blocks, as tall as the text column allows.
+            let room = width.saturating_sub(GAP + RIGHT_W + 4);
+            let n = match cfg.splash.scale {
+                1 => 24,
+                2 => 32,
+                _ => (total_rows * 2 * 240 / 260).min(room).clamp(20, 36),
+            };
+            let left = graphics::halfblock(&sprites::render(mood, theme, n));
+            let rows = left.len();
+            let top = total_rows.saturating_sub(rows) / 2;
+            for i in 0..total_rows.max(rows) {
+                let l = i.checked_sub(top).and_then(|j| left.get(j)).cloned().unwrap_or_else(|| " ".repeat(n));
                 out += &format!("  {l}{}{}\n", " ".repeat(GAP), line_at(i));
             }
         }
         g => {
-            let png = graphics::to_png(&base, 12);
-            let img = if g == Graphics::Kitty { graphics::kitty(&png, cols, rows) } else { graphics::iterm(&png, cols, rows) };
-            // Reserve the rows first so drawing never scrolls, then draw the image
-            // at the saved cursor and write the text column beside it.
+            // Mascot image as tall as the text column; cols from the cell shape.
+            let rows = total_rows;
+            let cols = ((rows as f32 * terminal_caps::cell_aspect()) * 240.0 / 260.0).round() as usize;
+            let png = graphics::to_png(&sprites::render(mood, theme, 56), 8);
+            let draw = |png: &[u8], c: usize, r: usize| {
+                if g == Graphics::Kitty { graphics::kitty(png, c, r) } else { graphics::iterm(png, c, r) }
+            };
+            let text_x = cols + 2 + GAP;
+            // Reserve the rows so drawing never scrolls, then draw both images
+            // at saved cursor positions and write the text column beside them.
             out += &"\n".repeat(total_rows);
-            out += &format!("\x1b[{total_rows}A\x1b7  {img}\x1b8");
+            out += &format!("\x1b[{total_rows}A\x1b7  {}\x1b8", draw(&png, cols, rows));
+            if let Some((logo_png, _, _)) = &logo_img {
+                out += &format!("\x1b7\x1b[{text_x}C{}\x1b8", draw(logo_png, logo_cols, logo_rows));
+            }
             for i in 0..total_rows {
-                out += &format!("\x1b[{}C{}\n", cols + 2 + GAP, line_at(i));
+                out += &format!("\x1b[{text_x}C{}\n", line_at(i));
             }
         }
     }
@@ -298,17 +309,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn glyphs_are_rectangular() {
-        for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-.! ".chars() {
-            let g = glyph(c);
-            assert!(g.iter().all(|r| r.len() == g[0].len()), "{c}");
+    fn gradient_bar_is_fixed_width() {
+        let t = Theme::builtin("miami-vice").unwrap();
+        for f in [0.0, 0.3, 1.0] {
+            let bar = gradient_bar(f, 24, &t);
+            assert_eq!(bar.chars().filter(|c| *c == '▰' || *c == '▱').count(), 24);
         }
-    }
-
-    #[test]
-    fn banner_has_five_rows() {
-        let (rows, w) = banner("LYRA//OS", Rgb(255, 0, 0), Rgb(0, 0, 255));
-        assert_eq!(rows.len(), 5);
-        assert_eq!(w, 8 * 5 + 7); // 8 five-wide glyphs + 7 gaps
     }
 }

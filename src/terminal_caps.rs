@@ -74,6 +74,25 @@ pub fn width() -> usize {
     var("COLUMNS").parse().unwrap_or(80)
 }
 
+/// Pixel size of one character cell, when the terminal reports it.
+pub fn cell_px() -> Option<(f32, f32)> {
+    #[cfg(unix)]
+    unsafe {
+        for fd in [1, 2, 0] {
+            let mut ws: libc::winsize = std::mem::zeroed();
+            if libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) == 0 && ws.ws_col > 0 && ws.ws_xpixel > 0 && ws.ws_ypixel > 0 {
+                return Some((ws.ws_xpixel as f32 / ws.ws_col as f32, ws.ws_ypixel as f32 / ws.ws_row.max(1) as f32));
+            }
+        }
+    }
+    None
+}
+
+/// Cell height ÷ width; about 2 for most monospace fonts.
+pub fn cell_aspect() -> f32 {
+    cell_px().map(|(w, h)| (h / w).clamp(1.2, 3.0)).unwrap_or(2.1)
+}
+
 pub fn stdout_is_tty() -> bool {
     #[cfg(unix)]
     unsafe {
