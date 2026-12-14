@@ -95,22 +95,35 @@ say "Checking for Rust"
 for d in "$HOME/.cargo/bin" /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin; do
   [[ -x "$d/cargo" ]] && PATH="$d:$PATH"
 done
-if command -v cargo >/dev/null 2>&1; then
+# Ask before downloading anything; --yes skips the question.
+confirm_download() {
+  [[ $assume_yes -eq 1 ]] && return 0
+  if [[ -t 0 ]]; then
+    read -r -p "  $1 [Y/n] " ans
+    [[ -z "$ans" || "$ans" =~ ^[Yy] ]] || die "Rust is required. Install it from https://rustup.rs and re-run."
+  else
+    die "Rust is required. Re-run with --yes to install it, or install from https://rustup.rs."
+  fi
+}
+# A rustup proxy can exist without any toolchain behind it, so run it, don't just find it.
+rust_works() { RUSTUP_AUTO_INSTALL=0 cargo --version >/dev/null 2>&1; }
+
+if rust_works; then
+  ok "$(cargo --version)"
+elif command -v rustup >/dev/null 2>&1; then
+  warn "rustup is installed, but no Rust toolchain is set up yet."
+  confirm_download "Install the stable toolchain now (~200 MB)?"
+  rustup toolchain install stable --profile minimal
+  rustup default stable >/dev/null
+  rust_works || die "rustup finished but cargo still doesn't run."
   ok "$(cargo --version)"
 else
   warn "Rust (cargo) is not installed."
-  if [[ $assume_yes -eq 0 ]]; then
-    if [[ -t 0 ]]; then
-      read -r -p "  Install it now with rustup (https://rustup.rs, ~200 MB)? [Y/n] " ans
-      [[ -z "$ans" || "$ans" =~ ^[Yy] ]] || die "Rust is required. Install it from https://rustup.rs and re-run."
-    else
-      die "Rust is required. Re-run with --yes to install it, or install from https://rustup.rs."
-    fi
-  fi
+  confirm_download "Install it now with rustup (https://rustup.rs, ~200 MB)?"
   command -v curl >/dev/null 2>&1 || die "curl is needed to install Rust."
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
   PATH="$HOME/.cargo/bin:$PATH"
-  command -v cargo >/dev/null 2>&1 || die "rustup finished but cargo isn't on PATH."
+  rust_works || die "rustup finished but cargo doesn't run."
   ok "$(cargo --version)"
 fi
 
