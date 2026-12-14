@@ -113,7 +113,8 @@ pub fn print(w: &Week, t: &Theme, name: &str) {
     println!();
     let max = w.days.iter().map(|(_, d)| d.cmds).max().unwrap_or(0);
     let heads: String = w.days.iter().map(|(wd, _)| format!("{:<4}", &DAYS[*wd][..2])).collect();
-    let cells: String = w.days.iter().map(|(_, d)| format!("{}███ ", heat(t, d.cmds, max).fg())).collect();
+    let cells: String =
+        w.days.iter().map(|(_, d)| format!("{} ", crate::color::heat_cell(heat(t, d.cmds, max), d.cmds, max, 3))).collect();
     println!("  {}{:<14}{heads}{RESET}", p.muted.fg(), "");
     println!("  {}{:<14}{cells}{RESET}", p.muted.fg(), "activity");
     println!();

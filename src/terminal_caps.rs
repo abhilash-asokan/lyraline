@@ -127,5 +127,6 @@ pub fn height() -> usize {
 /// Whether animations may play here: a real terminal, not an AI agent's shell.
 pub fn may_animate() -> bool {
     let set = |k: &str| env::var_os(k).is_some_and(|v| !v.is_empty());
-    !(set("LYRALINE_NO_ANIM") || set("CLAUDECODE") || set("GEMINI_CLI") || set("CI") || var("TERM") == "dumb")
+    crate::color::enabled()
+        && !(set("LYRALINE_NO_ANIM") || set("CLAUDECODE") || set("GEMINI_CLI") || set("CI") || var("TERM") == "dumb")
 }

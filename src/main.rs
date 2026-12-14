@@ -5,6 +5,7 @@ mod color;
 mod commands;
 mod companion;
 mod config;
+mod doctor;
 mod game;
 mod graphics;
 mod logo;
@@ -107,6 +108,8 @@ enum Cmd {
     },
     /// List the slash commands (also `/help`)
     Commands,
+    /// Check the install (shell hook, font, terminal, speed) and say how to fix problems (also `/doctor`)
+    Doctor,
     /// Play the animations: levelup, achievement, quest, star, walk, wave, eq, all
     Animate { what: Option<String> },
     /// Pick a theme interactively (also `/theme`), or list / show / set one
@@ -323,6 +326,13 @@ fn main() {
                 Some(m) => vec![m],
                 None => Mood::ALL.to_vec(),
             };
+            if !color::enabled() {
+                // Half-block art is nothing but colour: show the faces instead.
+                for m in &moods {
+                    println!("  {:<8} {}", m.name(), m.kaomoji());
+                }
+                return;
+            }
             let sprites: Vec<Vec<String>> = moods
                 .iter()
                 .map(|m| graphics::halfblock(&sprites::render_look(*m, &theme, size.max(8), look)))
@@ -463,7 +473,11 @@ fn main() {
             print!("  {}xp / day     {RESET}", p.muted.fg());
             for (_, xp) in &days {
                 let c = if *xp == 0 { p.surface } else { p.surface.mix(p.success, 0.35 + 0.65 * *xp as f32 / max as f32) };
-                print!("{}■ ", c.fg());
+                if color::enabled() {
+                    print!("{}■ ", c.fg());
+                } else {
+                    print!("{} ", color::heat_cell(c, *xp, max, 1));
+                }
             }
             println!("{RESET}{} (14 days){RESET}\n", p.muted.fg());
             let got = game::ACHIEVEMENTS.iter().filter(|a| s.achievements.contains_key(a.id)).count();
@@ -481,6 +495,7 @@ fn main() {
         Cmd::Ask { question } => commands::ask(&Config::load(), question),
         Cmd::Config { path } => commands::config(!path),
         Cmd::Commands => commands::list_commands(&Config::load()),
+        Cmd::Doctor => std::process::exit(doctor::run(&Config::load())),
         Cmd::Animate { what } => commands::animate(&Config::load(), what),
 
         Cmd::GitRefresh { dir } => {

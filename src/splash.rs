@@ -102,6 +102,8 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
     let cwd = std::env::current_dir().unwrap_or_default();
     let gfx = terminal_caps::graphics();
     let width = terminal_caps::width();
+    // NO_COLOR with half-blocks: the pixel art would be blank blocks, so text only.
+    let plain = !crate::color::enabled() && gfx == Graphics::HalfBlock;
 
     // Slow-ish probes in parallel, each with a ceiling.
     let batt_rx = spawn_probe(system::battery);
@@ -110,7 +112,7 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
     let chip = system::chip().unwrap_or_else(|| "unknown chip".into());
     let mem = system::memory_gb();
 
-    let wide = width >= 22 + GAP + RIGHT_W + 4;
+    let wide = !plain && width >= 22 + GAP + RIGHT_W + 4;
     let logo_cols = LOGO_COLS;
 
     // Text column. The wordmark sits on top: an image on graphics terminals
@@ -121,7 +123,11 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
         .as_ref()
         .map(|(_, w, h)| ((logo_cols as f32 * *h as f32 / *w as f32) / terminal_caps::cell_aspect()).round().max(2.0) as usize)
         .unwrap_or(0);
-    let logo_lines = if gfx == Graphics::HalfBlock { logo::halfblock(theme) } else { Vec::new() };
+    let logo_lines = match gfx {
+        _ if plain => vec![format!("{BOLD}L Y R A L I N E{RESET}")],
+        Graphics::HalfBlock => logo::halfblock(theme),
+        _ => Vec::new(),
+    };
     let logo_rows = if gfx == Graphics::HalfBlock { logo_lines.len() } else { logo_img_rows };
     right.extend(logo_lines);
     right.resize(logo_rows, String::new());
@@ -230,7 +236,7 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
     for i in 0..7 {
         let wday = (local.wday as i64 - 6 + i as i64).rem_euclid(7) as usize;
         heads += &format!("{:<3}", days[wday]);
-        cells += &format!("{}██ ", heat_color(counts[i], max, theme).fg());
+        cells += &format!("{} ", crate::color::heat_cell(heat_color(counts[i], max, theme), counts[i], max, 2));
     }
     right.push(heads + RESET);
     right.push(cells + RESET);
@@ -261,8 +267,11 @@ pub fn render(cfg: &Config, theme: &Theme, state: &State, mood: Mood, now: i64) 
 
     // Her sidekick, with something to say.
     if let Some(c) = crate::companion::find(&cfg.mascot.companion) {
-        let art = graphics::halfblock(&c.pixels(theme));
+        let art = if plain { vec![String::new(); 3] } else { graphics::halfblock(&c.pixels(theme)) };
         for (i, l) in art.iter().enumerate() {
+            if plain && i == 0 {
+                continue;
+            }
             let side = match i {
                 1 => format!("{}{BOLD}{}{RESET} {}{}", p.secondary.fg(), c.name, p.muted.fg(), c.face),
                 2 => format!("{}“{}”", p.text.fg(), c.quip(mood, now as u64 / 7)),

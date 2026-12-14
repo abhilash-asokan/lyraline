@@ -16,6 +16,7 @@ pub const SLASH: &[(&str, &str, &str)] = &[
     ("splash", "splash", "show the splash screen"),
     ("animate", "animate", "play the animations"),
     ("config", "config", "open the config in $EDITOR"),
+    ("doctor", "doctor", "check the install and fix problems"),
     ("help", "commands", "list these commands"),
 ];
 

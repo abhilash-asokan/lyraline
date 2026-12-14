@@ -21,6 +21,11 @@ enum Auth {
     Bearer(String),
 }
 
+/// Whether `/lyra` could authenticate (no network call).
+pub fn has_credentials() -> bool {
+    auth().is_ok()
+}
+
 fn auth() -> Result<Auth, String> {
     if let Ok(k) = std::env::var("ANTHROPIC_API_KEY") {
         if !k.trim().is_empty() {

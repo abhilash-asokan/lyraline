@@ -341,6 +341,7 @@ min_duration_s = 10
 | `/companion <byte\|pixel\|kit\|none>` | Pick a sidekick |
 | `/lyra <question>` or `lyraline ask` | Ask Lyra via the Claude API (opt-in). Pipe output in: `cargo build 2>&1 \| lyraline ask why` |
 | `/config` | Open the config in `$EDITOR` |
+| `/doctor` or `lyraline doctor` | Check the hook, font, terminal, speed and config, and say how to fix what's off |
 | `/reload` | Reload LyraLine in this shell after an update |
 | `lyraline recap [--png FILE]` | Your week, in the terminal or as a card |
 | `lyraline animate [levelup\|achievement\|quest\|star\|walk\|wave\|eq\|all]` | Play the animations |
@@ -354,7 +355,7 @@ min_duration_s = 10
 | `lyraline setup-terminal <ghostty\|kitty\|wezterm\|iterm2\|warp> [--write]` | Matching terminal config |
 | `lyraline init <zsh\|bash\|fish>` | Print the shell hook |
 
-Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRALINE_GRAPHICS=kitty|iterm|halfblock` forces a graphics mode. `LYRALINE_NO_SPLASH=1` skips the splash. `LYRALINE_NO_ANIM=1` turns off animations.
+Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRALINE_GRAPHICS=kitty|iterm|halfblock` forces a graphics mode. `LYRALINE_NO_SPLASH=1` skips the splash. `LYRALINE_NO_ANIM=1` turns off animations. [`NO_COLOR`](https://no-color.org) turns off colours (the splash falls back to text, and heatmaps to ░▒▓█).
 
 </details>
 
@@ -367,6 +368,8 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 <details><summary><b>Does it track me or send anything anywhere?</b></summary><br>No. Your XP, achievements and quests live in <code>~/.local/share/lyraline/state.json</code> on your machine. The only network call is <code>/lyra</code>, which is off until you set <code>[ai] enabled = true</code>; it then sends your question, anything you pipe into it, and your last command and its exit code to the Claude API, using <code>ANTHROPIC_API_KEY</code> or your <code>ant auth login</code> session.</details>
 
 <details><summary><b>Can I cheat by running <code>ls</code> 500 times?</b></summary><br>Technically, yes. Lyra will know, though. Commits, tests and builds are worth 10–15× more anyway.</details>
+
+<details><summary><b>Something looks wrong.</b></summary><br>Run <code>lyraline doctor</code>. It checks the shell hook, conflicting prompt themes, your font, terminal, prompt speed and config, and prints the fix for anything that's off.</details>
 
 <details><summary><b>How do I uninstall?</b></summary><br><code>./install.sh --uninstall</code> (or <code>curl -fsSL https://raw.githubusercontent.com/abhilash-asokan/lyraline/main/install.sh | bash -s -- --uninstall</code>) removes the binary and the shell hook. Your config and XP stay. Delete <code>~/.config/lyraline</code> and <code>~/.local/share/lyraline</code> for a clean slate.</details>
 

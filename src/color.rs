@@ -3,6 +3,33 @@ use serde::{Deserialize, Deserializer};
 pub const RESET: &str = "\x1b[0m";
 pub const BOLD: &str = "\x1b[1m";
 
+/// False when the user set NO_COLOR (https://no-color.org): then `fg`/`bg`
+/// emit nothing. Bold, dim and cursor movement aren't colour, so they stay.
+pub fn enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| no_color_allows(std::env::var_os("NO_COLOR").as_deref()))
+}
+
+fn no_color_allows(v: Option<&std::ffi::OsStr>) -> bool {
+    v.map_or(true, |v| v.is_empty())
+}
+
+/// One heatmap cell `w` wide: a colour block, or a shade glyph without colour.
+pub fn heat_cell(c: Rgb, n: u32, max: u32, w: usize) -> String {
+    if enabled() {
+        return format!("{}{}", c.fg(), "█".repeat(w));
+    }
+    let f = n as f32 / max.max(1) as f32;
+    let g = match () {
+        _ if n == 0 => '·',
+        _ if f < 0.34 => '░',
+        _ if f < 0.67 => '▒',
+        _ if f < 1.0 => '▓',
+        _ => '█',
+    };
+    g.to_string().repeat(w)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -17,10 +44,16 @@ impl Rgb {
     }
 
     pub fn fg(self) -> String {
+        if !enabled() {
+            return String::new();
+        }
         format!("\x1b[38;2;{};{};{}m", self.0, self.1, self.2)
     }
 
     pub fn bg(self) -> String {
+        if !enabled() {
+            return String::new();
+        }
         format!("\x1b[48;2;{};{};{}m", self.0, self.1, self.2)
     }
 
@@ -52,6 +85,14 @@ impl<'de> Deserialize<'de> for Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_color_only_when_set_and_non_empty() {
+        use std::ffi::OsStr;
+        assert!(no_color_allows(None));
+        assert!(no_color_allows(Some(OsStr::new(""))));
+        assert!(!no_color_allows(Some(OsStr::new("1"))));
+    }
 
     #[test]
     fn parses_hex() {
