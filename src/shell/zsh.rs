@@ -28,6 +28,9 @@ add-zsh-hook preexec _lyra_preexec
 add-zsh-hook precmd _lyra_precmd
 RPROMPT=''
 
+# Slash commands: /theme opens the theme switcher.
+alias /theme="{exe} theme" /stats="{exe} stats" /mascot="{exe} mascot" /splash="{exe} splash"
+
 # Once per terminal window: nested shells inherit the marker and skip it.
 if [[ -o interactive && -z $LYRALINE_SPLASH_SHOWN ]]; then
   export LYRALINE_SPLASH_SHOWN=1

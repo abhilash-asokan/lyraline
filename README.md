@@ -195,7 +195,10 @@ Five built-in palettes. **Miami Vice** is the default. Lyra, the wordmark and th
 </tr>
 </table>
 
+Type **`/theme`** at the prompt to open the switcher: arrow keys (or `j`/`k`, or `1`–`9`) move through the themes while Lyra and your prompt preview each one live, Enter applies, Esc cancels. `/stats`, `/mascot` and `/splash` work the same way in zsh, bash and fish.
+
 ```sh
+lyraline theme                   # the same switcher as /theme
 lyraline theme list              # swatches for every theme
 lyraline theme show tokyo-neon   # preview before you commit
 lyraline theme set tokyo-neon
@@ -286,12 +289,14 @@ min_duration_s = 10
 
 | Command | |
 |---|---|
+| `/theme` or `lyraline theme` | Interactive theme switcher with live preview |
+| `/stats`, `/mascot`, `/splash` | Shortcuts for the commands below |
 | `lyraline splash [--mood hyped]` | Show the startup screen |
 | `lyraline mascot [--size 32]` | Preview all five moods in your terminal |
 | `lyraline mascot --export ./art` | Save each mood as a PNG, plus an animated GIF |
 | `lyraline stats` | Your character sheet |
 | `lyraline background [--out FILE] [--size 2560x1600]` | Write the theme's sunset wallpaper |
-| `lyraline theme list \| show <name> \| set <name>` | Browse and switch themes |
+| `lyraline theme list \| show <name> \| set <name>` | Browse and switch themes from scripts |
 | `lyraline setup-terminal <ghostty\|kitty\|wezterm\|iterm2\|warp> [--write]` | Matching terminal config |
 | `lyraline init <zsh\|bash\|fish>` | Print the shell hook |
 

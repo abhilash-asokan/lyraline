@@ -61,27 +61,26 @@ fn command_hints(theme: &Theme) -> Vec<String> {
     let p = &theme.colors;
     let others = Theme::list().len().saturating_sub(1);
     let dot = format!("{}  ·  ", p.muted.fg());
-    let cmd = |c: &str| format!("{}{c}", p.secondary.fg());
-    let arg = |a: &str| format!("{}{a}", p.muted.fg());
+    let cmd = |c: &str| format!("{}{BOLD}{c}{RESET}", p.secondary.fg());
     vec![
         format!(
-            "{}{:<12}{}{BOLD}{}{RESET}{}  ({others} more){dot}{} {}",
+            "{}{:<12}{}{BOLD}{}{RESET}{}  ({others} more){dot}{} {}to switch",
             p.muted.fg(),
             "theme",
             p.primary.fg(),
             theme.name,
             p.muted.fg(),
-            cmd("lyraline theme set"),
-            arg("<name>"),
+            cmd("/theme"),
+            p.muted.fg(),
         ) + RESET,
         format!(
-            "{}{:<12}{}{dot}{}{dot}{}{dot}{}",
+            "{}{:<12}{}{dot}{}{dot}{}{dot}{}lyraline --help",
             p.muted.fg(),
             "commands",
-            cmd("theme list"),
-            cmd("stats"),
-            cmd("mascot"),
-            cmd("--help"),
+            cmd("/stats"),
+            cmd("/mascot"),
+            cmd("/splash"),
+            p.muted.fg(),
         ) + RESET,
     ]
 }

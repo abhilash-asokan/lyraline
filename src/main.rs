@@ -3,6 +3,8 @@ mod color;
 mod config;
 mod graphics;
 mod logo;
+#[cfg(unix)]
+mod picker;
 mod prompt;
 mod rpg;
 mod segments;
@@ -68,7 +70,7 @@ enum Cmd {
         #[arg(long, value_name = "DIR")]
         export: Option<PathBuf>,
     },
-    /// List, preview or switch themes
+    /// Pick a theme interactively (also `/theme`), or list / show / set one
     Theme {
         #[command(subcommand)]
         action: Option<ThemeCmd>,
@@ -98,6 +100,8 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum ThemeCmd {
+    /// Interactive switcher with live preview (the default on a terminal)
+    Pick,
     List,
     Show { name: String },
     Set { name: String },
@@ -139,6 +143,26 @@ fn play_sound(cfg: &Config, status: i32, duration_ms: u64, o: &Outcome) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = sound;
+}
+
+fn set_theme(name: &str) {
+    if !Theme::list().iter().any(|(n, _, _)| n == name) {
+        eprintln!("lyraline: no theme named '{name}'. Try: lyraline theme list");
+        std::process::exit(2);
+    }
+    if let Err(e) = Config::set_value("theme", toml::Value::String(name.to_string())) {
+        eprintln!("lyraline: could not write {}: {e}", Config::path().display());
+        std::process::exit(1);
+    }
+    let t = Theme::load(name);
+    println!("{}✓{RESET} Theme set to {}{BOLD}{name}{RESET}. Your next prompt uses it.", t.colors.success.fg(), t.colors.primary.fg());
+    if std::env::var("LYRALINE_THEME").is_ok_and(|v| !v.is_empty() && v != name) {
+        println!("  {}Note: LYRALINE_THEME is set in this shell and still wins here.{RESET}", t.colors.muted.fg());
+    }
+    println!(
+        "  {}Terminal colours and wallpaper: lyraline setup-terminal <ghostty|wezterm|kitty|iterm2|warp> --write{RESET}",
+        t.colors.muted.fg()
+    );
 }
 
 fn main() {
@@ -228,7 +252,26 @@ fn main() {
             println!("  {}{}{RESET}\n", theme.colors.primary.fg(), faces.join("  "));
         }
 
-        Cmd::Theme { action } => match action.unwrap_or(ThemeCmd::List) {
+        Cmd::Theme { action } => match action.unwrap_or_else(|| {
+            if terminal_caps::stdout_is_tty() && terminal_caps::stdin_is_tty() { ThemeCmd::Pick } else { ThemeCmd::List }
+        }) {
+            ThemeCmd::Pick => {
+                let cfg = Config::load();
+                #[cfg(unix)]
+                match picker::run(&cfg) {
+                    Ok(Some(name)) => set_theme(&name),
+                    Ok(None) => println!("{}Theme unchanged ({}).{RESET}", cfg.theme().colors.muted.fg(), cfg.theme().name),
+                    Err(e) => {
+                        eprintln!("lyraline: no interactive terminal ({e}). Try: lyraline theme set <name>");
+                        std::process::exit(1);
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = cfg;
+                    eprintln!("lyraline: the picker needs a Unix terminal. Try: lyraline theme set <name>");
+                }
+            }
             ThemeCmd::List => {
                 let cfg = Config::load();
                 for (name, desc, builtin) in Theme::list() {
@@ -255,19 +298,7 @@ fn main() {
                 let ctx = prompt::Ctx { cwd: &cwd, status: 0, duration_ms: 3400, jobs: 0, shell: Shell::Plain };
                 println!("{}\n", prompt::render(&ctx, &cfg, &theme, &state, Some(&fake), Mood::Happy, &col, (12, 0)));
             }
-            ThemeCmd::Set { name } => {
-                if !Theme::list().iter().any(|(n, _, _)| *n == name) {
-                    eprintln!("lyraline: no theme named '{name}'. Try: lyraline theme list");
-                    std::process::exit(2);
-                }
-                match Config::set_value("theme", toml::Value::String(name.clone())) {
-                    Ok(()) => println!("Theme set to {name}. Open a new prompt to see it."),
-                    Err(e) => {
-                        eprintln!("lyraline: could not write {}: {e}", Config::path().display());
-                        std::process::exit(1);
-                    }
-                }
-            }
+            ThemeCmd::Set { name } => set_theme(&name),
         },
 
         Cmd::SetupTerminal { terminal, write } => {

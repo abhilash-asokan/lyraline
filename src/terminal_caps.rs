@@ -101,3 +101,12 @@ pub fn stdout_is_tty() -> bool {
     #[cfg(not(unix))]
     true
 }
+
+pub fn stdin_is_tty() -> bool {
+    #[cfg(unix)]
+    unsafe {
+        libc::isatty(0) == 1
+    }
+    #[cfg(not(unix))]
+    true
+}

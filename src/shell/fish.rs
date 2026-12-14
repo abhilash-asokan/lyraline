@@ -21,6 +21,11 @@ end
 
 function fish_right_prompt; end
 
+# Slash commands: /theme opens the theme switcher.
+for c in theme stats mascot splash
+    abbr -a -- /$c "{exe} $c" 2>/dev/null
+end
+
 # Once per terminal window: nested shells inherit the marker and skip it.
 if status is-interactive; and not set -q LYRALINE_SPLASH_SHOWN
     set -gx LYRALINE_SPLASH_SHOWN 1
