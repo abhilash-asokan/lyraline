@@ -214,6 +214,16 @@ fn painted(t: &Theme) -> Option<RgbImage> {
     image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok().map(|i| i.to_rgb8())
 }
 
+/// A short fingerprint of the terminal wallpaper for `t`: it changes
+/// whenever the picture does, so file names can carry it.
+pub fn tag(t: &Theme, w: u32, h: u32) -> u32 {
+    let fnv = |b: &[u8]| b.iter().fold(0x811c9dc5u32, |h, &x| (h ^ x as u32).wrapping_mul(0x0100_0193));
+    match PAINTED.iter().find(|(n, _)| *n == t.name) {
+        Some((_, bytes)) => fnv(bytes),
+        None => fnv(&terminal_png(t, w, h)),
+    }
+}
+
 /// Scale to cover w×h, then crop the middle.
 fn cover(img: &RgbImage, w: u32, h: u32) -> RgbImage {
     let (iw, ih) = img.dimensions();

@@ -73,6 +73,70 @@ pub fn shader(t: &Theme) -> String {
         .replace("@DIM@", "0.42")
 }
 
+/// A theme file's name in Warp's themes folder. It carries a fingerprint of
+/// the wallpaper: Warp caches a theme and its picture by path until it
+/// quits, so new contents under an old name would never show.
+fn warp_file(t: &Theme, ext: &str) -> String {
+    // The picture's fingerprint, mixed with the colours (the kitty snippet
+    // spells them all out), so a recoloured theme gets a new name too.
+    let colours = snippet(Terminal::Kitty, t);
+    let tag = colours.bytes().fold(crate::background::tag(t, BG_SIZE.0, BG_SIZE.1), |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    format!("lyraline-{}-{tag:08x}.{ext}", t.name)
+}
+
+/// Make sure Warp's theme file and picture for `t` are in its themes folder,
+/// and clear older copies (other fingerprints, or the plain names from
+/// before). Files already there are left alone, so this is cheap to repeat.
+fn warp_files(t: &Theme) -> std::io::Result<Vec<PathBuf>> {
+    let dir = home_dir().join(".warp/themes");
+    std::fs::create_dir_all(&dir)?;
+    let keep = [warp_file(t, "yaml"), warp_image(t)];
+    let mut written = Vec::new();
+    let yaml = dir.join(&keep[0]);
+    if !yaml.exists() {
+        std::fs::write(&yaml, snippet(Terminal::Warp, t).lines().skip(2).collect::<Vec<_>>().join("\n") + "\n")?;
+        written.push(yaml);
+    }
+    let png = dir.join(&keep[1]);
+    if !png.exists() {
+        std::fs::write(&png, crate::background::terminal_png(t, BG_SIZE.0, BG_SIZE.1))?;
+        written.push(png);
+    }
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        let prefix = format!("lyraline-{}-", t.name);
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            let ours = ["png", "yaml"].iter().any(|x| {
+                n == format!("lyraline-{}.{x}", t.name)
+                    || (n.starts_with(&prefix) && n.ends_with(&format!(".{x}")) && n.len() == prefix.len() + 9 + x.len())
+            });
+            if ours && !keep.contains(&n) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    Ok(written)
+}
+
+/// Lay out every built-in theme for Warp ahead of time. Warp only notices
+/// a new theme file a moment after it appears, so a file written at the
+/// instant of switching may not take on the first try.
+fn warp_all(current: &Theme) -> std::io::Result<Vec<PathBuf>> {
+    let mut written = warp_files(current)?;
+    for name in crate::config::builtin_names() {
+        if name != current.name {
+            if let Some(o) = Theme::builtin(name) {
+                written.extend(warp_files(&o)?);
+            }
+        }
+    }
+    Ok(written)
+}
+
+fn warp_image(t: &Theme) -> String {
+    warp_file(t, "png")
+}
+
 pub fn snippet(term: Terminal, t: &Theme) -> String {
     let p = &t.colors;
     let a = ansi16(t);
@@ -157,12 +221,13 @@ pub fn snippet(term: Terminal, t: &Theme) -> String {
                 NAMES.iter().enumerate().map(|(i, n)| format!("    {n}: '{}'\n", a[off + i].hex())).collect::<String>()
             };
             format!(
-                "# LyraLine · {name} for Warp (~/.warp/themes/lyraline-{name}.yaml)\n\
+                "# LyraLine · {name} for Warp (~/.warp/themes/)\n\
                  # Also enable: Settings → Appearance → Prompt → \"Shell prompt (PS1)\"\n\
                  name: LyraLine {name}\naccent: '{acc}'\nbackground: '{bg}'\nforeground: '{fg}'\ndetails: darker\n\
-                 background_image:\n  path: lyraline-{name}.png\n  opacity: 45\n\
+                 background_image:\n  path: {img}\n  opacity: 45\n\
                  terminal_colors:\n  normal:\n{n}  bright:\n{b}",
                 name = t.name,
+                img = warp_image(t),
                 acc = p.primary.hex(),
                 bg = p.void.hex(),
                 fg = p.text.hex(),
@@ -210,7 +275,7 @@ pub fn target(term: Terminal, t: &Theme) -> PathBuf {
         Terminal::Ghostty => config_dir().join("terminal/ghostty.conf"),
         Terminal::Kitty => config_dir().join("terminal/kitty.conf"),
         Terminal::Wezterm => config_dir().join("terminal/wezterm.lua"),
-        Terminal::Warp => home_dir().join(format!(".warp/themes/lyraline-{}.yaml", t.name)),
+        Terminal::Warp => home_dir().join(".warp/themes").join(warp_file(t, "yaml")),
         Terminal::Iterm2 => home_dir().join("Library/Application Support/iTerm2/DynamicProfiles/lyraline.json"),
     }
 }
@@ -227,16 +292,19 @@ pub fn next_step(term: Terminal, path: &std::path::Path) -> String {
 
 pub fn write(term: Terminal, t: &Theme) -> std::io::Result<Vec<PathBuf>> {
     let mut written = Vec::new();
+    if term == Terminal::Warp {
+        written.extend(warp_all(t)?);
+    }
     let path = target(term, t);
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let body = match term {
-        Terminal::Warp => snippet(term, t).lines().skip(2).collect::<Vec<_>>().join("\n") + "\n",
-        _ => snippet(term, t),
-    };
-    std::fs::write(&path, body)?;
-    written.push(path);
+    // Warp's theme file is already in place (see warp_all); rewriting it
+    // would only make Warp reload it.
+    if term != Terminal::Warp {
+        std::fs::write(&path, snippet(term, t))?;
+        written.push(path);
+    }
 
     let png = crate::background::terminal_png(t, BG_SIZE.0, BG_SIZE.1);
     let bg = background_path(t);
@@ -245,12 +313,6 @@ pub fn write(term: Terminal, t: &Theme) -> std::io::Result<Vec<PathBuf>> {
     }
     std::fs::write(&bg, &png)?;
     written.push(bg);
-    if term == Terminal::Warp {
-        // Warp resolves the picture relative to its themes folder.
-        let w = home_dir().join(format!(".warp/themes/lyraline-{}.png", t.name));
-        std::fs::write(&w, &png)?;
-        written.push(w);
-    }
     if term == Terminal::Ghostty {
         let sp = shader_path();
         if let Some(d) = sp.parent() {
@@ -300,7 +362,7 @@ fn switch_warp(t: &Theme) -> bool {
     // Newer Warp (late 2026) keeps settings in ~/.warp/settings.toml and no longer
     // reads the theme from the defaults store below.
     let toml = home_dir().join(".warp/settings.toml");
-    if let Some(updated) = std::fs::read_to_string(&toml).ok().and_then(|src| retheme_warp_toml(&src, &t.name)) {
+    if let Some(updated) = std::fs::read_to_string(&toml).ok().and_then(|src| retheme_warp_toml(&src, &t.name, &warp_file(t, "yaml"))) {
         changed |= std::fs::write(&toml, updated).is_ok();
     }
     if read("Theme").is_some_and(|v| ours(&v)) {
@@ -316,9 +378,10 @@ fn switch_warp(t: &Theme) -> bool {
 }
 
 /// In Warp's settings.toml, point every theme entry that uses a LyraLine theme
-/// at `name` instead. None when no entry uses one (the user picked their own).
+/// at theme `name`, stored in `file`, instead. None when no entry uses one
+/// (the user picked their own) or they all already point there.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn retheme_warp_toml(src: &str, name: &str) -> Option<String> {
+fn retheme_warp_toml(src: &str, name: &str, file: &str) -> Option<String> {
     let mut in_themes = false;
     let mut changed = false;
     let mut out: Vec<String> = Vec::new();
@@ -327,17 +390,20 @@ fn retheme_warp_toml(src: &str, name: &str) -> Option<String> {
         if trimmed.starts_with('[') {
             in_themes = trimmed.starts_with("[appearance.themes]");
         }
+        // The old file name (lyraline-….yaml) and the old theme name.
         let old = in_themes
             .then(|| line.split_once("/lyraline-"))
             .flatten()
             .and_then(|(_, rest)| rest.split_once(".yaml"))
-            .map(|(slug, _)| slug.to_string());
+            .map(|(slug, _)| format!("lyraline-{slug}.yaml"));
+        let old_name = line.split_once("\"LyraLine ").and_then(|(_, r)| r.split_once('"')).map(|(n, _)| n.to_string());
         match old {
-            Some(old) if old != name => {
-                out.push(
-                    line.replace(&format!("/lyraline-{old}.yaml"), &format!("/lyraline-{name}.yaml"))
-                        .replace(&format!("\"LyraLine {old}\""), &format!("\"LyraLine {name}\"")),
-                );
+            Some(old) if old != file || old_name.as_deref() != Some(name) => {
+                let mut l = line.replace(&format!("/{old}"), &format!("/{file}"));
+                if let Some(o) = old_name {
+                    l = l.replace(&format!("\"LyraLine {o}\""), &format!("\"LyraLine {name}\""));
+                }
+                out.push(l);
                 changed = true;
             }
             _ => out.push(line.to_string()),
@@ -366,7 +432,7 @@ pub fn sync(t: &Theme) -> Vec<String> {
             Terminal::Iterm2 => "iTerm2: the LyraLine profile updates automatically",
             Terminal::Warp => {
                 if switch_warp(t) {
-                    "Warp: restart Warp to see the new colours and wallpaper"
+                    "Warp: switched to the new colours and wallpaper"
                 } else {
                     "Warp: pick it in Settings → Appearance → Themes"
                 }
@@ -384,13 +450,16 @@ mod tests {
     #[test]
     fn warp_toml_follows_lyraline_theme_only() {
         let src = "[appearance.themes]\ntheme = { custom = { name = \"LyraLine miami-vice\", path = \"/h/.warp/themes/lyraline-miami-vice.yaml\" } }\n\n[terminal]\nx = 1\n";
-        let out = retheme_warp_toml(src, "sakura").unwrap();
-        assert!(out.contains("name = \"LyraLine sakura\"") && out.contains("/lyraline-sakura.yaml"));
+        let out = retheme_warp_toml(src, "sakura", "lyraline-sakura-0123abcd.yaml").unwrap();
+        assert!(out.contains("name = \"LyraLine sakura\"") && out.contains("/lyraline-sakura-0123abcd.yaml\""));
         assert!(!out.contains("miami-vice") && out.ends_with("x = 1\n"));
-        // Same theme, the user's own theme, or a path outside the themes section: untouched.
-        assert_eq!(retheme_warp_toml(src, "miami-vice"), None);
-        assert_eq!(retheme_warp_toml("[appearance.themes]\ntheme = \"dracula\"\n", "sakura"), None);
-        assert_eq!(retheme_warp_toml("[other]\np = \"/lyraline-a.yaml\"\n", "sakura"), None);
+        // Same theme, new wallpaper: the path moves to the new file.
+        let out = retheme_warp_toml(src, "miami-vice", "lyraline-miami-vice-89abcdef.yaml").unwrap();
+        assert!(out.contains("/lyraline-miami-vice-89abcdef.yaml\"") && out.contains("\"LyraLine miami-vice\""));
+        // Already there, the user's own theme, or a path outside the themes section: untouched.
+        assert_eq!(retheme_warp_toml(src, "miami-vice", "lyraline-miami-vice.yaml"), None);
+        assert_eq!(retheme_warp_toml("[appearance.themes]\ntheme = \"dracula\"\n", "sakura", "lyraline-sakura.yaml"), None);
+        assert_eq!(retheme_warp_toml("[other]\np = \"/lyraline-a.yaml\"\n", "sakura", "lyraline-sakura.yaml"), None);
     }
 
     #[test]

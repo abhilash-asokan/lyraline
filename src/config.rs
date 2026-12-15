@@ -5,7 +5,6 @@ use std::path::PathBuf;
 pub const DEFAULT_THEME: &str = "miami-vice";
 
 /// Names of the built-in themes, in menu order.
-#[cfg(test)]
 pub fn builtin_names() -> impl Iterator<Item = &'static str> {
     BUILTIN.iter().map(|(n, _)| *n)
 }
