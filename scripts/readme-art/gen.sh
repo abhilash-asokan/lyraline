@@ -87,4 +87,11 @@ done
 
 # Wallpapers are painted images in assets/wallpapers/; the README uses them as is.
 
+# ── show it off: the share image and the GitHub profile card ───────────────
+write_state 3750 7 40 2847
+# A few unlocked achievements, so the trophy row isn't empty.
+sed -i '' -e '$ s/}$/,"achievements":{"hello-world":1,"first-push":1,"bug-slayer":1,"night-owl":1,"combo-25":1,"centurion":1,"streak-7":1,"escape-artist":1,"marathon":1,"polyglot":1,"level-10":1,"streak-30":1}}/' "$XDG_DATA_HOME/lyraline/state.json"
+LYRALINE_THEME=shinobi-dusk "$B" share --out "$ART/share.png" >/dev/null
+"$B" card --out "$ART/card.svg" >/dev/null
+
 echo "done → $ART"
