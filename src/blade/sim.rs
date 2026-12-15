@@ -10,6 +10,8 @@ pub const PX: f32 = 44.0;
 pub const KS: f32 = 1.3;
 /// World units per metre shown to the player.
 const PER_M: f32 = 20.0;
+/// Hearts at the start of a run, and the most you can hold.
+pub const MAX_HP: u8 = 5;
 
 pub struct Rng(u64);
 
@@ -178,6 +180,9 @@ pub enum Phase {
 }
 
 pub struct Game {
+    /// How much of the course is visible, in world units (wide, short
+    /// windows see further ahead).
+    pub vw: f32,
     pub phase: Phase,
     pub t: f32,
     pub cam: f32,
@@ -240,6 +245,7 @@ impl Game {
             Vec::new()
         };
         Game {
+            vw: W,
             phase: Phase::Ready,
             t: 0.0,
             cam: 0.0,
@@ -256,12 +262,12 @@ impl Game {
             flakes,
             next: 200.0,
             next_scroll: 700.0,
-            hp: 3,
+            hp: MAX_HP,
             inv: 0.0,
             score: 0,
             combo: 0,
             cuts: 0,
-            ammo: 5,
+            ammo: 8,
             slash_t: 0.0,
             slash_cd: 0.0,
             star_cd: 0.0,
@@ -280,6 +286,15 @@ impl Game {
         }
     }
 
+    /// Show `vw` world units of the course.
+    pub fn set_view(&mut self, vw: f32) {
+        let old = self.vw;
+        self.vw = vw.max(W * 0.5);
+        for f in &mut self.flakes {
+            f.x *= self.vw / old;
+        }
+    }
+
     pub fn meters(&self) -> u32 {
         (self.cam / PER_M) as u32
     }
@@ -287,7 +302,7 @@ impl Game {
     pub fn start(&mut self) {
         self.phase = Phase::Run;
         self.cam = 0.0;
-        self.v = 140.0;
+        self.v = 120.0;
         self.py = GY;
         self.vy = 0.0;
         self.objs.clear();
@@ -298,12 +313,12 @@ impl Game {
         self.pops.clear();
         self.next = 200.0;
         self.next_scroll = 700.0;
-        self.hp = 3;
+        self.hp = MAX_HP;
         self.inv = 0.0;
         self.score = 0;
         self.combo = 0;
         self.cuts = 0;
-        self.ammo = 5;
+        self.ammo = 8;
         self.mark = 100;
         self.hurt_t = 0.0;
         self.slash_t = 0.0;
@@ -382,28 +397,28 @@ impl Game {
     fn spawn(&mut self) {
         let m = self.cam / PER_M;
         let r = self.rng.next();
-        let x = W + 10.0;
-        if m > 80.0 && r < 0.18 {
+        let x = self.vw + 10.0;
+        if m > 120.0 && r < 0.18 {
             let y = self.rng.pick(&[GY - 55.0, GY - 92.0]);
             self.add(Kind::Wisp, x, y);
-        } else if m > 180.0 && r < 0.32 {
+        } else if m > 300.0 && r < 0.30 {
             let y = self.rng.pick(&[GY - 16.0, GY - 49.0, GY - 86.0]);
             self.add(Kind::Crow, x, y);
         } else {
             let q = self.rng.next();
-            let k = if q < 0.4 {
+            let k = if q < 0.45 {
                 Kind::Dummy
-            } else if q < 0.65 {
+            } else if q < 0.78 {
                 Kind::Bamboo
             } else {
                 Kind::Stone
             };
             self.add(k, x, GY - k.size().1);
-            if m > 250.0 && self.rng.next() < 0.25 {
+            if m > 600.0 && self.rng.next() < 0.2 {
                 self.add(Kind::Dummy, x + k.size().0 + 6.0, GY - 34.0);
             }
         }
-        self.next = self.cam + self.v * 0.8 + 60.0 + self.rng.range(0.0, 130.0);
+        self.next = self.cam + self.v * 1.1 + 90.0 + self.rng.range(0.0, 160.0);
     }
 
     fn burst(&mut self, x: f32, y: f32, c: [u8; 3], n: usize, spd: f32) {
@@ -441,6 +456,18 @@ impl Game {
         } else {
             self.burst(o.x + o.w() / 2.0, o.y + o.h() / 2.0, o.kind.bits(), 18, 110.0);
         }
+        // Every 10 in a row: a sakura storm, and a heart back.
+        if self.combo % 10 == 0 {
+            let (cx, cy) = (o.x + o.w() / 2.0, o.y + o.h() / 2.0);
+            self.burst(cx, cy, [255, 170, 205], 40, 240.0);
+            self.burst(cx, cy, [255, 255, 255], 16, 180.0);
+            self.shake = 0.12;
+            self.freeze = 0.09;
+            let healed = self.hp < MAX_HP;
+            self.hp = (self.hp + 1).min(MAX_HP);
+            self.say(&format!("SAKURA STORM ×{}{}", self.combo, if healed { "  +1 ♥" } else { "" }));
+            return;
+        }
         let msg = if self.combo >= 3 {
             format!("COMBO ×{}", self.combo)
         } else if by_star {
@@ -468,7 +495,7 @@ impl Game {
         }
         self.objs[i].harmless = true;
         self.hp = self.hp.saturating_sub(1);
-        self.inv = 1.3;
+        self.inv = 2.0;
         self.hurt_t = 0.35;
         self.combo = 0;
         self.shake = 0.15;
@@ -500,7 +527,7 @@ impl Game {
             f.y += f.vy * dt;
             if f.y > H + 4.0 || f.x < -6.0 {
                 f.y = self.rng.range(-10.0, 0.0);
-                f.x = self.rng.range(0.0, W + 60.0);
+                f.x = self.rng.range(0.0, self.vw + 60.0);
             }
         }
         for p in &mut self.parts {
@@ -534,7 +561,8 @@ impl Game {
             return;
         }
 
-        self.v = 140.0 + (self.cam / 25.0).min(170.0);
+        // A gentle ramp: it takes about 2 km to reach full speed.
+        self.v = 120.0 + (self.cam / 400.0).min(100.0);
         let dx = self.v * dt;
         self.cam += dx;
         self.vy += if self.duck && self.py < GY { 3200.0 } else { 1300.0 } * dt;
@@ -554,7 +582,7 @@ impl Game {
         }
         if self.cam >= self.next_scroll {
             let y = if self.rng.next() < 0.5 { GY - 16.0 } else { GY - 56.0 };
-            self.scrolls.push(Scroll { x: W + 8.0, y, got: false });
+            self.scrolls.push(Scroll { x: self.vw + 8.0, y, got: false });
             self.next_scroll = self.cam + self.rng.range(760.0, 1240.0);
         }
         let t = self.t;
@@ -601,8 +629,8 @@ impl Game {
             let r = Rect { x: self.scrolls[s].x, y: self.scrolls[s].y, w: 16.0, h: 10.0 };
             if !self.scrolls[s].got && hit(me, r) {
                 self.scrolls[s].got = true;
-                self.ammo = (self.ammo + 3).min(9);
-                self.say("+3 shuriken");
+                self.ammo = (self.ammo + 4).min(12);
+                self.say("+4 shuriken");
             }
         }
         for i in 0..self.objs.len() {
@@ -613,7 +641,7 @@ impl Game {
         }
         self.objs.retain(|o| !o.dead && o.x > -40.0);
         self.scrolls.retain(|s| !s.got && s.x > -20.0);
-        self.stars.retain(|s| !s.done && s.x < W + 8.0);
+        self.stars.retain(|s| !s.done && s.x < self.vw + 8.0);
         let m = self.meters();
         if m >= self.mark {
             self.score += 10;
@@ -688,7 +716,7 @@ mod tests {
         assert_eq!(g.cuts, 1);
         assert_eq!(g.score, 10);
         assert_eq!(g.debris.len(), 2);
-        assert_eq!(g.hp, 3);
+        assert_eq!(g.hp, MAX_HP);
     }
 
     #[test]
@@ -703,13 +731,13 @@ mod tests {
     }
 
     #[test]
-    fn three_hits_and_the_run_is_over() {
+    fn five_hits_and_the_run_is_over() {
         let mut g = Game::new(1, false);
         g.start();
-        for i in 0..3 {
+        for i in 0..MAX_HP {
             at(&mut g, Kind::Dummy, PX + 2.0);
             run(&mut g, 0.1, false);
-            assert_eq!(g.hp, 2 - i);
+            assert_eq!(g.hp, MAX_HP - 1 - i);
             g.inv = 0.0;
         }
         assert_eq!(g.phase, Phase::Dead);
@@ -728,7 +756,7 @@ mod tests {
         g.scrolls.push(Scroll { x: PX - 4.0, y: GY - 16.0, got: false });
         g.next = f32::MAX;
         run(&mut g, 0.05, false);
-        assert_eq!(g.ammo, 3);
+        assert_eq!(g.ammo, 4);
     }
 
     #[test]
@@ -736,7 +764,7 @@ mod tests {
         let mut g = Game::new(7, false);
         g.start();
         run(&mut g, 40.0, true);
-        assert!(g.cuts >= 10, "only {} cuts", g.cuts);
-        assert!(g.meters() > 300 || g.phase == Phase::Dead);
+        assert!(g.cuts >= 7, "only {} cuts", g.cuts);
+        assert!(g.meters() > 200 || g.phase == Phase::Dead);
     }
 }

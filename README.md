@@ -289,7 +289,7 @@ Type **`/blade`** (or `lyraline blade`) for a quick break. Kiko, a kunoichi with
 | <kbd>↓</kbd> | Duck under crows and wisps |
 | <kbd>P</kbd> / <kbd>Esc</kbd> | Pause / quit |
 
-Three hearts, combos that multiply your points, and it speeds up as you go. Your best score goes in `lyraline stats`, and every run earns a little XP. In Ghostty, Kitty and WezTerm it draws full-resolution frames; other terminals (Warp, iTerm2, Terminal.app, VS Code, over SSH) get the same picture in half-blocks. macOS and Linux for now.
+It plays right in your terminal, in a strip under the prompt, and leaves just a one-line score when you quit. It's a casual run: five hearts, a slow build-up in speed, and every 10 hits in a row sets off a sakura storm that gives a heart back. Your best score goes in `lyraline stats`, and every run earns a little XP. Ghostty, Kitty, WezTerm, iTerm2 and Warp show it as crisp pixel art; other terminals (Terminal.app, VS Code, over SSH) get it in half-blocks. macOS and Linux for now.
 
 <br>
 

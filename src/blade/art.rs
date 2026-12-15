@@ -2,7 +2,7 @@
 //! shapes in world units (see sim.rs) and scaled to whatever pixel size the
 //! terminal can show, from a 120-cell half-block grid to full resolution.
 
-use super::sim::{Game, Kind, Obj, Phase, GY, H, HZ, KS, PX, SLASH_TIME, W};
+use super::sim::{Game, Kind, Obj, Phase, GY, H, HZ, KS, PX, SLASH_TIME};
 use std::f32::consts::{PI, TAU};
 use tiny_skia::{
     Color, FillRule, GradientStop, LineCap, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, Point,
@@ -138,6 +138,8 @@ fn seeded(mut s: u64) -> impl FnMut() -> f32 {
 
 pub struct Art {
     pub pm: Pixmap,
+    /// Visible width in world units.
+    pub vw: f32,
     base: Transform,
     ts: Transform,
     alpha: f32,
@@ -169,26 +171,32 @@ const SCENE: [(Scenery, f32); 8] = [
     (Scenery::Tree(1, 1.0), 760.0),
 ];
 const SCENE_LEN: f32 = 860.0;
+/// The sky above this line is cropped off: it's empty, and the game is short.
+pub const TOP_Y: f32 = 6.0;
+const STAR_SPAN: f32 = 2400.0;
 
 impl Art {
-    /// A canvas `w` pixels wide; the height follows the play field's shape.
-    pub fn new(w: u32) -> Option<Art> {
-        let w = w.max(48);
-        let h = ((w as f32) * H / W).round().max(20.0) as u32;
+    /// A `w` × `h` pixel canvas. It always shows the course from TOP_Y down
+    /// to the bottom; a wider canvas shows more of it sideways.
+    pub fn new(w: u32, h: u32) -> Option<Art> {
+        let (w, h) = (w.max(32), h.max(12));
         let pm = Pixmap::new(w, h)?;
-        let k = w as f32 / W;
+        let k = h as f32 / (H - TOP_Y);
+        let vw = w as f32 / k;
         let mut r = seeded(29);
-        let stars = (0..70).map(|_| [r() * W * 2.0, r() * 90.0, r() * 6.0, 0.4 + r() * 0.9]).collect();
+        let stars = (0..140).map(|_| [r() * STAR_SPAN, r() * 90.0, r() * 6.0, 0.4 + r() * 0.9]).collect();
         let trees = (0..4)
             .map(|i| {
                 let mut r = seeded(101 + i * 17);
                 (0..22).map(|_| [r() - 0.5, r() - 0.5, r(), r()]).collect()
             })
             .collect();
+        let base = Transform::from_scale(k, k).pre_translate(0.0, -TOP_Y);
         Some(Art {
             pm,
-            base: Transform::from_scale(k, k),
-            ts: Transform::from_scale(k, k),
+            vw,
+            base,
+            ts: base,
             alpha: 1.0,
             white: false,
             mask: None,
@@ -438,7 +446,7 @@ impl Art {
             let p = self.linear(0.0, 10.0 + kf * 10.0, 0.0, 90.0 + kf * 8.0, &[(0.0, band, 0.0), (0.35, band, 0.55 * a * 0.6), (1.0, band, 0.0)]);
             let mut pb = PathBuilder::new();
             let mut x = 0.0;
-            while x <= W {
+            while x <= self.vw + 16.0 {
                 let y = 18.0 + kf * 12.0 + (x * 0.012 + self.t * 0.35 + kf * 2.0).sin() * 14.0 + (x * 0.031 - self.t * 0.2).sin() * 6.0;
                 if x == 0.0 {
                     pb.move_to(x, y)
@@ -447,7 +455,7 @@ impl Art {
                 }
                 x += 8.0;
             }
-            let mut x = W;
+            let mut x = self.vw;
             while x >= 0.0 {
                 pb.line_to(x, 70.0 + kf * 10.0 + (x * 0.012 + self.t * 0.35 + kf * 2.0).sin() * 14.0);
                 x -= 8.0;
@@ -457,20 +465,120 @@ impl Art {
         }
     }
 
+    /// Where the sun (or moon) hangs: right of centre, lower at twilight.
+    fn sun_pos(&self) -> (f32, f32) {
+        (self.vw * 0.72, 26.0 + self.wt[1] * 30.0)
+    }
+
+    /// The height of a ridge line at screen x.
+    fn ridge_y(x: f32, off: f32, base: f32, amp: f32, f: f32) -> f32 {
+        let wx = x + off;
+        base - (wx * f).sin().abs() * amp - (wx * f * 3.1).sin() * amp * 0.22 - (wx * f * 7.3).sin() * amp * 0.06
+    }
+
+    fn ridge(&mut self, off: f32, base: f32, amp: f32, f: f32, c: C3, a: f32) {
+        let mut pb = PathBuilder::new();
+        pb.move_to(0.0, HZ + 1.0);
+        let mut x = 0.0f32;
+        while x <= self.vw + 16.0 {
+            pb.line_to(x, Self::ridge_y(x, off, base, amp, f));
+            x += 4.0;
+        }
+        pb.line_to(self.vw + 16.0, HZ + 1.0);
+        pb.close();
+        let p = self.solid(c, a);
+        self.fill(pb.finish(), &p);
+    }
+
+    /// Soft cloud banks drifting high up, thinner at night.
+    fn clouds(&mut self) {
+        let pal = self.pal;
+        let a = 0.7 - self.wt[2] * 0.45;
+        let lit = mix(WHITE, pal[GLOW], 0.35);
+        let shade = mix(pal[BOT], pal[TOP], 0.3);
+        let span = self.vw + 260.0;
+        for i in 0..((self.vw / 160.0) as usize + 3) {
+            let seed = i as f32 * 12.9898;
+            let x = (i as f32 * 173.0 - self.cam * 0.02 - self.t * 4.0).rem_euclid(span) - 130.0;
+            let y = 30.0 + (seed.sin() * 43758.5).fract().abs() * 34.0;
+            let w = 30.0 + (seed.cos() * 9631.7).fract().abs() * 40.0;
+            self.ell(x, y + 3.0, w, 6.0, 0.0, shade, a * 0.35);
+            self.ell(x, y, w * 0.9, 5.0, 0.0, lit, a * 0.8);
+            self.ell(x - w * 0.35, y - 3.5, w * 0.38, 6.0, 0.0, lit, a * 0.9);
+            self.ell(x + w * 0.2, y - 4.5, w * 0.3, 7.0, 0.0, lit, a);
+        }
+    }
+
+    fn hills(&mut self) {
+        let pal = self.pal;
+        let off = self.cam * 0.07;
+        let (base, amp, f) = (HZ - 3.0, 13.0, 0.017);
+        let c = mix(pal[RANGE], pal[TREE], 0.45);
+        self.ridge(off, base, amp, f, c, 1.0);
+        let pine = mix(c, pal[TREE], 0.5);
+        let pal_p = self.solid(pine, 1.0);
+        // Pines stand on fixed spots of the hills, so they scroll with them.
+        let step = 9.0;
+        let first = ((off / step).floor() - 1.0) as i64;
+        for n in first..first + (self.vw / step) as i64 + 4 {
+            let h = ((n as f32 * 78.233).sin() * 43758.5).fract().abs();
+            if h < 0.45 {
+                continue;
+            }
+            let x = n as f32 * step - off;
+            let y = Self::ridge_y(x, off, base, amp, f) + 2.0;
+            let ph = 6.0 + h * 7.0;
+            let mut pb = PathBuilder::new();
+            pb.move_to(x, y - ph);
+            pb.line_to(x + ph * 0.38, y);
+            pb.line_to(x - ph * 0.38, y);
+            pb.close();
+            self.fill(pb.finish(), &pal_p);
+        }
+        // A five-roofed pagoda every 1100 units along the far shore.
+        let px = 700.0 - off.rem_euclid(1100.0);
+        for x in [px, px + 1100.0] {
+            if (-30.0..self.vw + 30.0).contains(&x) {
+                self.pagoda(x, Self::ridge_y(x, off, base, amp, f) + 3.0, pine);
+            }
+        }
+    }
+
+    fn pagoda(&mut self, x: f32, y: f32, c: C3) {
+        let p = self.solid(c, 1.0);
+        let mut by = y;
+        for i in 0..5 {
+            let w = 13.0 - i as f32 * 2.0;
+            self.rect(x - w * 0.35, by - 5.0, w * 0.7, 5.0, &p);
+            let mut pb = PathBuilder::new();
+            pb.move_to(x - w * 0.75, by - 4.0);
+            pb.quad_to(x - w * 0.4, by - 5.0, x - w * 0.3, by - 7.0);
+            pb.line_to(x + w * 0.3, by - 7.0);
+            pb.quad_to(x + w * 0.4, by - 5.0, x + w * 0.75, by - 4.0);
+            pb.close();
+            self.fill(pb.finish(), &p);
+            by -= 6.5;
+        }
+        self.line(x, by, x, by - 6.0, c, 1.0, 0.9);
+    }
+
     fn world(&mut self) {
         let pal = self.pal;
         let (wt, t, cam) = (self.wt, self.t, self.cam);
         let sky = self.linear(0.0, 0.0, 0.0, HZ, &[(0.0, pal[TOP], 1.0), (0.75, pal[BOT], 1.0), (1.0, mix(pal[BOT], pal[GLOW], 0.5), 1.0)]);
-        self.rect(0.0, 0.0, W, HZ + 1.0, &sky);
+        self.rect(0.0, 0.0, self.vw, HZ + 1.0, &sky);
         let sa = wt[2] + wt[1] * 0.4;
         if sa > 0.02 {
             for s in self.stars.clone() {
-                let x = (s[0] - cam * 0.01).rem_euclid(W * 2.0);
+                let x = (s[0] - cam * 0.01).rem_euclid(STAR_SPAN);
+                if x > self.vw {
+                    continue;
+                }
                 self.circle(x, s[1], s[3] * 0.6, WHITE, sa * (0.5 + 0.5 * (t * 2.0 + s[2]).sin()));
             }
         }
         self.aurora(wt[2]);
-        let (sx, sy) = (380.0, 26.0 + wt[1] * 30.0);
+        let (sx, sy) = self.sun_pos();
         self.glow(sx, sy, 60.0, pal[GLOW], 0.35);
         self.glow(sx, sy, 24.0, pal[SUN], 0.6);
         if wt[2] > 0.5 {
@@ -488,35 +596,39 @@ impl Art {
         } else {
             self.circle(sx, sy, 11.0, pal[SUN], 1.0);
         }
-        // Far ranges.
-        let mut pb = PathBuilder::new();
-        pb.move_to(0.0, HZ);
-        let mut x = 0.0f32;
-        while x <= W {
-            let wx = x + cam * 0.03;
-            pb.line_to(x, HZ - 22.0 - (wx * 0.013).sin().abs() * 26.0 - (wx * 0.041).sin() * 6.0);
-            x += 6.0;
-        }
-        pb.line_to(W, HZ);
-        pb.close();
-        let p = self.solid(pal[RANGE], 1.0);
-        self.fill(pb.finish(), &p);
-        let fx = (300.0 - cam * 0.025).rem_euclid(1500.0) - 150.0;
+        self.clouds();
+        // Far ranges, pale with distance.
+        let far = mix(pal[RANGE], pal[BOT], 0.5);
+        self.ridge(cam * 0.012, HZ - 26.0, 30.0, 0.011, far, 1.0);
+        // Fuji drifts so slowly it stays in view for minutes at a time.
+        let fx = (self.vw * 0.32 + 210.0 - cam * 0.004).rem_euclid(self.vw + 420.0) - 210.0;
         self.fuji(fx);
+        // Mist pooling along the horizon.
+        let mist = self.linear(0.0, HZ - 34.0, 0.0, HZ, &[(0.0, pal[BOT], 0.0), (1.0, mix(pal[BOT], pal[GLOW], 0.4), 0.75)]);
+        self.rect(0.0, HZ - 34.0, self.vw, 34.0, &mist);
+        // Near hills on the far shore: pines, and a pagoda now and then.
+        self.hills();
         // Frozen lake, with Fuji upside down in it.
         let lake = self.linear(0.0, HZ, 0.0, 146.0, &[(0.0, pal[LAKE2], 1.0), (1.0, pal[LAKE], 1.0)]);
-        self.rect(0.0, HZ, W, 30.0, &lake);
+        self.rect(0.0, HZ, self.vw, 30.0, &lake);
         let (saved_mask, saved_ts) = (self.mask.take(), self.ts);
-        self.mask = self.mask_of(Rect::from_xywh(0.0, HZ, W, 28.0).map(PathBuilder::from_rect), self.ts);
+        self.mask = self.mask_of(Rect::from_xywh(0.0, HZ, self.vw, 28.0).map(PathBuilder::from_rect), self.ts);
         self.ts = saved_ts.pre_translate(0.0, HZ * 2.0).pre_scale(1.0, -1.0);
         self.alpha = 0.32;
         self.fuji(fx);
         self.alpha = 1.0;
         self.ts = saved_ts;
         self.mask = saved_mask;
+        // The sun or moon's path across the ice.
+        let (sx, _) = self.sun_pos();
+        for i in 0..8 {
+            let y = HZ + 2.0 + i as f32 * 3.2;
+            let w = 5.0 + i as f32 * 2.2 + (t * 2.5 + i as f32).sin() * 2.0;
+            self.line(sx - w, y, sx + w, y, pal[SUN], 0.5 - i as f32 * 0.05, 1.1);
+        }
         for i in 0..9 {
             let y = HZ + 4.0 + i as f32 * 2.7;
-            let x = (i as f32 * 97.0 - cam * 0.15).rem_euclid(W);
+            let x = (i as f32 * 97.0 - cam * 0.15).rem_euclid(self.vw);
             self.line(x, y, x + 18.0 + i as f32 * 3.0, y, WHITE, 0.45, 0.8);
         }
         // Shore.
@@ -524,19 +636,20 @@ impl Art {
         let mut pb = PathBuilder::new();
         pb.move_to(0.0, 148.0);
         let mut x = 0.0f32;
-        while x <= W {
+        while x <= self.vw + 16.0 {
             pb.line_to(x, 146.0 + ((x + cam * 0.45) * 0.05).sin() * 1.5);
             x += 10.0;
         }
-        pb.line_to(W, GY + 6.0);
+        pb.line_to(self.vw, GY + 6.0);
         pb.line_to(0.0, GY + 6.0);
         pb.close();
         self.fill(pb.finish(), &shore);
         let off = (cam * 0.45) % SCENE_LEN;
-        for k in [0.0, 1.0] {
+        let tiles = (self.vw / SCENE_LEN).ceil() as i32 + 1;
+        for k in (0..tiles).map(|k| k as f32) {
             for (s, dx) in SCENE {
                 let x = dx + k * SCENE_LEN - off;
-                if !(-80.0..=W + 80.0).contains(&x) {
+                if !(-80.0..=self.vw + 80.0).contains(&x) {
                     continue;
                 }
                 match s {
@@ -551,17 +664,17 @@ impl Art {
         let mut pb = PathBuilder::new();
         pb.move_to(0.0, GY - 4.0);
         let mut x = 0.0f32;
-        while x <= W {
+        while x <= self.vw + 16.0 {
             pb.line_to(x, GY - 4.0 + ((x + cam) * 0.04).sin() * 1.2);
             x += 8.0;
         }
-        pb.line_to(W, H);
+        pb.line_to(self.vw, H);
         pb.line_to(0.0, H);
         pb.close();
         self.fill(pb.finish(), &ground);
         let ice = self.solid(pal[ICE], 0.5);
         for i in 0..7 {
-            let x = (i as f32 * 83.0 - cam).rem_euclid(W + 60.0) - 30.0;
+            let x = (i as f32 * 83.0 - cam).rem_euclid(self.vw + 60.0) - 30.0;
             let y = GY + 8.0 + ((i * 13) % 26) as f32;
             let mut pb = PathBuilder::new();
             pb.move_to(x, y);
@@ -569,7 +682,7 @@ impl Art {
             self.stroke(pb.finish(), &ice, 1.0);
         }
         for i in 0..14 {
-            let x = (i as f32 * 41.0 - cam).rem_euclid(W);
+            let x = (i as f32 * 41.0 - cam).rem_euclid(self.vw);
             let y = GY + 3.0 + ((i * 29) % 30) as f32;
             let a = (t * 3.0 + i as f32 * 1.7).sin().max(0.0);
             if a > 0.6 {
@@ -578,7 +691,7 @@ impl Art {
             }
         }
         for i in 0..10 {
-            let x = (i as f32 * 57.0 - cam).rem_euclid(W);
+            let x = (i as f32 * 57.0 - cam).rem_euclid(self.vw);
             let y = GY + 6.0 + ((i * 17) % 28) as f32;
             self.ell(x, y, 1.6, 0.9, i as f32, pal[BLOS], 0.8);
         }
@@ -588,7 +701,7 @@ impl Art {
     fn branch(&mut self) {
         let pal = self.pal;
         let x = (900.0 - self.cam * 1.25).rem_euclid(1300.0) - 200.0;
-        if x > W + 20.0 {
+        if x > self.vw + 20.0 {
             return;
         }
         let wood = self.solid(mix(pal[TREE], [0.0; 3], 0.3), 1.0);
@@ -969,7 +1082,7 @@ impl Art {
         }
         if g.phase != Phase::Run {
             let veil = self.solid([11.0, 26.0, 43.0], 0.42);
-            self.rect(0.0, 0.0, W, H, &veil);
+            self.rect(0.0, 0.0, self.vw, H, &veil);
         }
     }
 
@@ -984,11 +1097,36 @@ impl Art {
     }
 
     pub fn png(&self, fast: bool) -> Vec<u8> {
+        self.png_scaled(fast, 1)
+    }
+
+    /// The frame as a PNG with every pixel blown up to a crisp `k` × `k`
+    /// block: the chunky pixel-art look, at a size the terminal won't blur.
+    pub fn png_scaled(&self, fast: bool, k: u32) -> Vec<u8> {
         use image::codecs::png::{CompressionType, FilterType, PngEncoder};
         use image::ImageEncoder;
+        let (w, h, k) = (self.width() as usize, self.height() as usize, k.max(1) as usize);
+        let src = self.rgb();
+        let rgb = if k == 1 {
+            src
+        } else {
+            let mut big = Vec::with_capacity(w * h * k * k * 3);
+            for y in 0..h {
+                let mut line = Vec::with_capacity(w * k * 3);
+                for px in src[y * w * 3..(y + 1) * w * 3].chunks(3) {
+                    for _ in 0..k {
+                        line.extend_from_slice(px);
+                    }
+                }
+                for _ in 0..k {
+                    big.extend_from_slice(&line);
+                }
+            }
+            big
+        };
         let mut out = Vec::new();
         let (c, f) = if fast { (CompressionType::Fast, FilterType::Sub) } else { (CompressionType::Best, FilterType::Adaptive) };
-        let _ = PngEncoder::new_with_quality(&mut out, c, f).write_image(&self.rgb(), self.width(), self.height(), image::ExtendedColorType::Rgb8);
+        let _ = PngEncoder::new_with_quality(&mut out, c, f).write_image(&rgb, (w * k) as u32, (h * k) as u32, image::ExtendedColorType::Rgb8);
         out
     }
 
@@ -1016,11 +1154,10 @@ mod tests {
             g.autopilot();
             g.step(1.0 / 30.0);
         }
-        for w in [60, 120, 720] {
-            let mut art = Art::new(w).unwrap();
+        for (w, h) in [(60, 28), (120, 24), (720, 300), (1080, 216)] {
+            let mut art = Art::new(w, h).unwrap();
             art.draw(&g);
-            assert_eq!(art.width(), w);
-            assert_eq!(art.height(), (w as f32 * H / W).round() as u32);
+            assert_eq!((art.width(), art.height()), (w, h));
             // The sky is light blue at the top, the snow near-white at the bottom.
             let sky = art.pixel(w / 10, 1);
             let snow = art.pixel(w / 2, art.height() - 2);
@@ -1031,7 +1168,7 @@ mod tests {
 
     #[test]
     fn png_is_a_png() {
-        let mut art = Art::new(240).unwrap();
+        let mut art = Art::new(240, 60).unwrap();
         art.draw(&Game::new(1, false));
         assert_eq!(&art.png(true)[..4], b"\x89PNG");
     }

@@ -13,16 +13,19 @@ mod sim;
 
 use crate::rpg::State;
 use art::Art;
-use sim::{Game, Phase, H, W};
+use sim::{Game, Phase};
 use std::path::Path;
 use std::time::Instant;
 
 /// Kitty image id for the game's frames.
 const IMG: u32 = 7362;
 
-/// Render one demo frame to a PNG: `meters` along the course, `width` pixels wide.
+/// Render one demo frame to a PNG, `width` pixels wide and a quarter as tall:
+/// `meters` along the course.
 pub fn still(out: &Path, meters: u32, width: u32) -> std::io::Result<()> {
+    let mut art = Art::new(width / PIX, width / 4 / PIX).ok_or_else(|| std::io::Error::other("bad size"))?;
     let mut g = Game::new(11, true);
+    g.set_view(art.vw);
     g.start();
     g.cam = meters as f32 * 20.0;
     for _ in 0..150 {
@@ -32,16 +35,16 @@ pub fn still(out: &Path, meters: u32, width: u32) -> std::io::Result<()> {
     // Catch Kiko mid-swing.
     g.slash();
     g.step(0.09);
-    let mut art = Art::new(width).ok_or_else(|| std::io::Error::other("bad size"))?;
     art.draw(&g);
-    std::fs::write(out, art.png(false))
+    std::fs::write(out, art.png_scaled(false, PIX))
 }
 
-/// How long drawing and encoding a full-resolution frame takes, in ms.
+/// How long drawing and encoding a frame takes, in ms.
 pub fn bench(width: u32) -> (f64, f64, usize) {
+    let mut art = Art::new(width, width / 5).expect("size");
     let mut g = Game::new(5, true);
+    g.set_view(art.vw);
     g.start();
-    let mut art = Art::new(width).expect("size");
     let (mut draw, mut enc, mut bytes) = (0.0, 0.0, 0);
     for _ in 0..60 {
         g.autopilot();
@@ -56,49 +59,74 @@ pub fn bench(width: u32) -> (f64, f64, usize) {
     (draw / 60.0, enc / 60.0, bytes / 60)
 }
 
-/// Where the game sits in the window, and how big its image is.
+/// How frames reach the screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Mode {
+    Kitty,
+    Iterm,
+    Blocks,
+}
+
+impl Mode {
+    fn detect() -> Mode {
+        use crate::terminal_caps::{graphics, Graphics};
+        let warp = std::env::var("TERM_PROGRAM").is_ok_and(|t| t == "WarpTerminal");
+        let forced = std::env::var("LYRALINE_GRAPHICS").is_ok_and(|v| !v.is_empty());
+        match graphics() {
+            Graphics::Kitty => Mode::Kitty,
+            Graphics::Iterm => Mode::Iterm,
+            // Warp shows iTerm2-style inline images.
+            Graphics::HalfBlock if warp && !forced => Mode::Iterm,
+            Graphics::HalfBlock => Mode::Blocks,
+        }
+    }
+}
+
+/// Text rows the picture takes: about 235 px at usual font sizes.
+const IMG_ROWS: usize = 13;
+/// Half-blocks get a little more height, they have so few pixels.
+const BLOCK_ROWS: usize = 15;
+/// Images are drawn at most this many pixels tall; the terminal scales them.
+const MAX_PX_H: f32 = 260.0;
+/// Each art pixel becomes a PIX × PIX block on screen: a little chunky, so
+/// Kiko reads as a pixel-art character rather than a smooth drawing.
+const PIX: u32 = 3;
+
+/// The game's block under the prompt: a HUD line, the picture, a hint line.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Layout {
-    kitty: bool,
-    term: (usize, usize),
-    col0: usize,
-    row0: usize,
+    mode: Mode,
     cols: usize,
     rows: usize,
     pw: u32,
+    ph: u32,
 }
 
 impl Layout {
-    fn now(kitty: bool) -> Layout {
+    fn now(mode: Mode) -> Layout {
         use crate::terminal_caps::{cell_px, height, width};
-        Layout::fit(kitty, width().max(20), height().max(8), cell_px().unwrap_or((9.0, 18.0)))
+        Layout::fit(mode, width().max(20), height().max(8), cell_px().unwrap_or((9.0, 18.0)))
     }
 
-    fn fit(kitty: bool, tc: usize, tr: usize, (cw, ch): (f32, f32)) -> Layout {
-        let avail = tr.saturating_sub(3).max(4);
-        let (mut cols, mut rows, pw);
-        if kitty {
-            cols = tc;
-            rows = ((cols as f32 * cw * H / W) / ch).ceil() as usize;
-            if rows > avail {
-                rows = avail;
-                cols = (((rows as f32 * ch) * W / H) / cw).floor() as usize;
-            }
-            cols = cols.min(tc);
-            pw = ((cols as f32 * cw) as u32).clamp(120, 1280);
-        } else {
-            cols = tc;
-            rows = ((cols as f32 * H / W) / 2.0).ceil() as usize;
-            if rows > avail {
-                rows = avail;
-                cols = ((rows * 2) as f32 * W / H) as usize;
-            }
-            cols = cols.min(tc);
-            pw = cols as u32;
+    fn fit(mode: Mode, tc: usize, tr: usize, (cw, ch): (f32, f32)) -> Layout {
+        let want = if mode == Mode::Blocks { BLOCK_ROWS } else { IMG_ROWS };
+        let rows = want.min(tr.saturating_sub(3)).max(4);
+        // Always the full width of the window.
+        let cols = tc;
+        if mode == Mode::Blocks {
+            return Layout { mode, cols, rows, pw: cols as u32, ph: (rows * 2) as u32 };
         }
-        let col0 = (tc - cols) / 2 + 1;
-        let row0 = 2 + (avail - rows) / 2;
-        Layout { kitty, term: (tc, tr), col0, row0, cols, rows, pw }
+        let cell_h = rows as f32 * ch;
+        let ph = cell_h.min(MAX_PX_H);
+        let pw = cols as f32 * cw * ph / cell_h;
+        // The art is drawn small and blown up by PIX when it's sent.
+        let (pw, ph) = ((pw / PIX as f32).round() as u32, (ph / PIX as f32).round() as u32);
+        Layout { mode, cols, rows, pw, ph }
+    }
+
+    /// Lines the whole block takes.
+    fn lines(&self) -> usize {
+        self.rows + 2
     }
 }
 
@@ -114,7 +142,7 @@ fn hud(g: &Game, best: u32) -> String {
         _ if g.slash_t > 0.0 => "(｀∀´)",
         _ => "(｀・ω・´)",
     };
-    let hearts: String = (0..3).map(|i| if i < g.hp { '♥' } else { '♡' }).collect();
+    let hearts: String = (0..sim::MAX_HP).map(|i| if i < g.hp { '♥' } else { '♡' }).collect();
     let call = if g.call_t > 0.0 { format!("   \x1b[38;2;127;232;208m{}\x1b[0m", g.call) } else { String::new() };
     format!(
         "{}  \x1b[38;2;255;122;162m{hearts}\x1b[0m  \x1b[1;38;2;255;255;255m{}\x1b[0m \x1b[38;2;125;151;176mbest {}  {} m\x1b[0m  \x1b[38;2;191;232;255m✦ {}\x1b[0m{call}",
@@ -143,11 +171,11 @@ fn footer(g: &Game) -> String {
 }
 
 /// ▀ half-blocks: each cell shows two pixels, top in the foreground colour.
-fn halfblock(art: &Art, lay: &Layout, out: &mut String) {
+fn halfblock(art: &Art, lay: &Layout, row0: usize, out: &mut String) {
     use std::fmt::Write;
     let h = art.height();
     for r in 0..lay.rows {
-        let _ = write!(out, "\x1b[{};{}H", lay.row0 + r, lay.col0);
+        let _ = write!(out, "\x1b[{};1H", row0 + r);
         let (mut last_fg, mut last_bg) = ([0u8; 3], [0u8; 3]);
         let mut first = true;
         for x in 0..lay.cols.min(art.width() as usize) {
@@ -170,11 +198,11 @@ fn halfblock(art: &Art, lay: &Layout, out: &mut String) {
 }
 
 /// The frame as one kitty graphics command, replacing the last one in place.
-fn kitty(art: &Art, lay: &Layout, out: &mut String) {
+fn kitty(art: &Art, lay: &Layout, row0: usize, out: &mut String) {
     use base64::Engine;
     use std::fmt::Write;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(art.png(true));
-    let _ = write!(out, "\x1b[{};{}H", lay.row0, lay.col0);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(art.png_scaled(true, PIX));
+    let _ = write!(out, "\x1b[{row0};1H");
     let chunks: Vec<&[u8]> = b64.as_bytes().chunks(4096).collect();
     for (i, c) in chunks.iter().enumerate() {
         let more = usize::from(i + 1 < chunks.len());
@@ -187,14 +215,29 @@ fn kitty(art: &Art, lay: &Layout, out: &mut String) {
     }
 }
 
+/// The frame as an iTerm2 inline image (iTerm2, Warp), drawn over the last one.
+fn iterm(art: &Art, lay: &Layout, row0: usize, out: &mut String) {
+    use base64::Engine;
+    use std::fmt::Write;
+    let png = art.png_scaled(true, PIX);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+    let _ = write!(
+        out,
+        "\x1b[{row0};1H\x1b]1337;File=inline=1;size={};width={};height={};preserveAspectRatio=0;doNotMoveCursor=1:{b64}\x07",
+        png.len(),
+        lay.cols,
+        lay.rows
+    );
+}
+
 #[cfg(unix)]
 mod term {
     use std::fs::{File, OpenOptions};
     use std::io::{Read, Write};
     use std::os::unix::io::AsRawFd;
 
-    /// The terminal in key-at-a-time mode on the alternate screen. Put back
-    /// exactly as it was when dropped.
+    /// The terminal in key-at-a-time mode, the game drawn in place under the
+    /// prompt. Put back exactly as it was when dropped.
     pub struct Term {
         input: File,
         output: File,
@@ -222,10 +265,34 @@ mod term {
                 saved
             };
             let mut t = Term { input, output, saved };
-            // Alternate screen, no cursor, no wrapping, kitty keyboard
-            // protocol (key releases) where the terminal has it.
-            t.out(b"\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[>3u")?;
+            // No cursor, no wrapping, kitty keyboard protocol (key releases)
+            // where the terminal has it.
+            t.out(b"\x1b[?25l\x1b[?7l\x1b[>3u")?;
             Ok(t)
+        }
+
+        /// Make room for `lines` lines under the prompt, scrolling if need
+        /// be, and return the row they start on.
+        pub fn reserve(&mut self, lines: usize, screen_rows: usize) -> std::io::Result<usize> {
+            self.out(format!("\r{}\x1b[{lines}A", "\n".repeat(lines)).as_bytes())?;
+            Ok(self.cursor_row().unwrap_or(screen_rows.saturating_sub(lines)).max(1))
+        }
+
+        /// Ask the terminal where the cursor is.
+        fn cursor_row(&mut self) -> Option<usize> {
+            self.out(b"\x1b[6n").ok()?;
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(400);
+            let mut buf = Vec::new();
+            while std::time::Instant::now() < until {
+                self.wait(50);
+                self.read(&mut buf);
+                let s = String::from_utf8_lossy(&buf);
+                if let Some(end) = s.find('R') {
+                    let start = s[..end].rfind("\x1b[")?;
+                    return s[start + 2..end].split(';').next()?.parse().ok();
+                }
+            }
+            None
         }
 
         pub fn out(&mut self, b: &[u8]) -> std::io::Result<()> {
@@ -243,18 +310,16 @@ mod term {
             }
         }
 
-        /// Sleep until a key arrives or `ms` pass.
+        /// Sleep `ms`. (poll() can't wait on /dev/tty on macOS, and 33 ms
+        /// is too short for anyone to notice a key waiting.)
         pub fn wait(&self, ms: i32) {
-            let mut p = libc::pollfd { fd: self.input.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-            unsafe {
-                libc::poll(&mut p, 1, ms.max(0));
-            }
+            std::thread::sleep(std::time::Duration::from_millis(ms.max(0) as u64));
         }
     }
 
     impl Drop for Term {
         fn drop(&mut self) {
-            let _ = self.out(format!("\x1b[<u\x1b_Ga=d,d=I,i={},q=2\x1b\\\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l", super::IMG).as_bytes());
+            let _ = self.out(b"\x1b[<u\x1b[0m\x1b[?7h\x1b[?25h");
             unsafe {
                 let fd = self.input.as_raw_fd();
                 let fl = libc::fcntl(fd, libc::F_GETFL);
@@ -265,19 +330,32 @@ mod term {
     }
 }
 
+/// Wipe the block (and its image) from `top` down.
+fn wipe(mode: Mode, top: usize) -> String {
+    let mut s = format!("\x1b[{top};1H\x1b[J");
+    if mode == Mode::Kitty {
+        s.push_str(&format!("\x1b_Ga=d,d=I,i={IMG},q=2\x1b\\"));
+    }
+    s
+}
+
 #[cfg(unix)]
-fn play(best: u32) -> std::io::Result<Game> {
+fn play(best: u32) -> std::io::Result<(Game, String)> {
     use input::{Act, Edge};
-    let kitty_gfx = crate::terminal_caps::graphics() == crate::terminal_caps::Graphics::Kitty;
+    let mode = Mode::detect();
     let mut t = term::Term::open()?;
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
     let mut g = Game::new(seed, true);
-    let mut lay = Layout::now(kitty_gfx);
-    let mut art = Art::new(lay.pw).ok_or_else(|| std::io::Error::other("window too small"))?;
+    let mut lay = Layout::now(mode);
+    let screen_rows = || crate::terminal_caps::height().max(8);
+    let mut top = t.reserve(lay.lines(), screen_rows())?;
+    let mut art = Art::new(lay.pw, lay.ph).ok_or_else(|| std::io::Error::other("window too small"))?;
+    g.set_view(art.vw);
     let frame_time = std::time::Duration::from_millis(33);
     let (mut inbuf, mut releases, mut duck_held) = (Vec::new(), false, false);
     let mut duck_until = Instant::now();
     let mut last = Instant::now();
+    let quit = |t: &mut term::Term, top: usize| -> std::io::Result<()> { t.out(wipe(mode, top).as_bytes()) };
     loop {
         t.read(&mut inbuf);
         let (evs, used) = input::parse(&inbuf);
@@ -285,7 +363,10 @@ fn play(best: u32) -> std::io::Result<Game> {
         for e in evs {
             releases |= e.edge == Edge::Release;
             match (e.act, e.edge) {
-                (Act::Quit, Edge::Press) => return Ok(g),
+                (Act::Quit, Edge::Press) => {
+                    quit(&mut t, top)?;
+                    return Ok((g, format!("\x1b[{top};1H")));
+                }
                 (Act::Jump, Edge::Press) => g.jump(),
                 (Act::Jump, Edge::Release) => g.release_jump(),
                 (Act::Slash, Edge::Press) => g.slash(),
@@ -309,21 +390,23 @@ fn play(best: u32) -> std::io::Result<Game> {
             g.step(dt);
         }
 
-        let fresh = Layout::now(kitty_gfx);
         let mut frame = String::new();
+        let fresh = Layout::now(mode);
         if fresh != lay {
+            frame.push_str(&wipe(mode, top));
             lay = fresh;
-            art = Art::new(lay.pw).ok_or_else(|| std::io::Error::other("window too small"))?;
-            frame.push_str(&format!("\x1b_Ga=d,d=I,i={IMG},q=2\x1b\\\x1b[2J"));
+            top = top.min(screen_rows().saturating_sub(lay.lines()) + 1).max(1);
+            art = Art::new(lay.pw, lay.ph).ok_or_else(|| std::io::Error::other("window too small"))?;
+            g.set_view(art.vw);
         }
         art.draw(&g);
-        frame.push_str(&format!("\x1b[{};{}H\x1b[2K{}", lay.row0 - 1, lay.col0, hud(&g, best)));
-        if lay.kitty {
-            kitty(&art, &lay, &mut frame);
-        } else {
-            halfblock(&art, &lay, &mut frame);
+        frame.push_str(&format!("\x1b[{top};1H\x1b[2K{}", hud(&g, best)));
+        match lay.mode {
+            Mode::Kitty => kitty(&art, &lay, top + 1, &mut frame),
+            Mode::Iterm => iterm(&art, &lay, top + 1, &mut frame),
+            Mode::Blocks => halfblock(&art, &lay, top + 1, &mut frame),
         }
-        frame.push_str(&format!("\x1b[{};{}H\x1b[2K{}", lay.row0 + lay.rows, lay.col0, footer(&g)));
+        frame.push_str(&format!("\x1b[{};1H\x1b[2K{}", top + 1 + lay.rows, footer(&g)));
         t.out(frame.as_bytes())?;
 
         let spent = now.elapsed();
@@ -348,8 +431,8 @@ pub fn run() -> i32 {
     #[cfg(unix)]
     {
         let mut state = State::load();
-        let mut g = match play(state.blade_best) {
-            Ok(g) => g,
+        let (mut g, home) = match play(state.blade_best) {
+            Ok(r) => r,
             Err(e) => {
                 eprintln!("lyraline blade: {e}");
                 return 1;
@@ -373,9 +456,11 @@ pub fn run() -> i32 {
             state.save();
             let star = if new_best { "  new best!" } else { "" };
             println!(
-                "\n  \x1b[38;2;255;143;184mKiko's frost blade\x1b[0m  best {}{star}  ·  best combo {}x  ·  \x1b[1m+{} XP\x1b[0m\n",
+                "{home}🗡️  \x1b[38;2;255;143;184mKiko's frost blade\x1b[0m  best {}{star}  ·  best combo {}x  ·  \x1b[1m+{} XP\x1b[0m",
                 state.blade_best, state.blade_best_combo, g.xp
             );
+        } else {
+            print!("{home}");
         }
         0
     }
@@ -386,39 +471,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_fits_the_window() {
-        // Half-blocks: 120 columns wide, about 2.4 columns per row of pixels.
-        let l = Layout::fit(false, 120, 40, (9.0, 18.0));
-        assert_eq!((l.cols, l.rows, l.pw), (120, 25, 120));
-        assert!(l.row0 >= 2 && l.row0 + l.rows < 40);
-        // A short window shrinks the width to keep the shape.
-        let l = Layout::fit(false, 200, 20, (9.0, 18.0));
-        assert_eq!(l.rows, 17);
-        assert!(l.cols < 200 && l.col0 > 1);
-        // Kitty: the image covers whole cells, capped at 1280 pixels.
-        let l = Layout::fit(true, 300, 90, (10.0, 20.0));
-        assert_eq!(l.pw, 1280);
-        assert!(l.rows <= 87);
+    fn layout_is_a_short_strip() {
+        // Images: 13 rows tall, drawn at most 260 px high, full width.
+        let l = Layout::fit(Mode::Kitty, 120, 40, (9.0, 18.0));
+        assert_eq!((l.cols, l.rows, l.ph), (120, 13, 78));
+        assert_eq!(l.pw, 360);
+        assert_eq!(l.lines(), 15);
+        // Retina-size cells are scaled down to 260 px.
+        let l = Layout::fit(Mode::Iterm, 100, 40, (18.0, 36.0));
+        assert_eq!(l.ph, 87);
+        // Even a very wide window is filled edge to edge.
+        let l = Layout::fit(Mode::Kitty, 400, 40, (9.0, 18.0));
+        assert_eq!(l.cols, 400);
+        // A tiny window still leaves the HUD and hint lines.
+        let l = Layout::fit(Mode::Blocks, 80, 10, (9.0, 18.0));
+        assert_eq!(l.rows, 7);
     }
 
     #[test]
     fn halfblock_frame_has_one_line_per_row() {
-        let lay = Layout::fit(false, 60, 30, (9.0, 18.0));
-        let mut art = Art::new(lay.pw).unwrap();
+        let lay = Layout::fit(Mode::Blocks, 60, 30, (9.0, 18.0));
+        let mut art = Art::new(lay.pw, lay.ph).unwrap();
         art.draw(&Game::new(1, false));
         let mut s = String::new();
-        halfblock(&art, &lay, &mut s);
+        halfblock(&art, &lay, 5, &mut s);
         assert_eq!(s.matches('▀').count(), lay.cols * lay.rows);
+        assert!(s.starts_with("\x1b[5;1H"));
     }
 
     #[test]
-    fn kitty_frame_is_chunked() {
-        let lay = Layout::fit(true, 100, 40, (9.0, 18.0));
-        let mut art = Art::new(lay.pw).unwrap();
+    fn image_frames_are_well_formed() {
+        let lay = Layout::fit(Mode::Kitty, 100, 40, (9.0, 18.0));
+        let mut art = Art::new(lay.pw, lay.ph).unwrap();
         art.draw(&Game::new(1, false));
         let mut s = String::new();
-        kitty(&art, &lay, &mut s);
+        kitty(&art, &lay, 3, &mut s);
         assert!(s.contains(&format!("a=T,f=100,i={IMG},p=1")));
         assert!(s.ends_with("\x1b\\"));
+        let mut s = String::new();
+        iterm(&art, &lay, 3, &mut s);
+        assert!(s.starts_with("\x1b[3;1H\x1b]1337;File=inline=1;"));
+        assert!(s.ends_with('\x07'));
     }
 }
