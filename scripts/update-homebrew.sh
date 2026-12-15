@@ -4,7 +4,7 @@
 #   scripts/update-homebrew.sh v0.3.0 --print  just print it
 #
 # The tap lives in github.com/abhilash-asokan/homebrew-lyraline, so users run
-#   brew tap abhilash-asokan/lyraline && brew trust abhilash-asokan/lyraline && brew install lyraline
+#   brew trust --tap abhilash-asokan/lyraline && brew install abhilash-asokan/lyraline/lyraline && lyraline setup
 # Commits use this repo's git identity (git -c, nothing is reconfigured).
 set -euo pipefail
 
@@ -56,9 +56,8 @@ class Lyraline < Formula
   def caveats
     <<~EOS
       Hook LyraLine into your shell, then open a new tab:
-        zsh:   echo 'eval "\$(lyraline init zsh)"' >> ~/.zshrc
-        bash:  echo 'eval "\$(lyraline init bash)"' >> ~/.bashrc
-        fish:  echo 'lyraline init fish | source' >> ~/.config/fish/config.fish
+        lyraline setup
+      (It detects zsh, bash or fish; lyraline setup --undo removes it.)
       Turn off other prompt themes (powerlevel10k, starship) first.
       For the icons, use a Nerd Font, or set icons = "plain" in ~/.config/lyraline/config.toml.
     EOS

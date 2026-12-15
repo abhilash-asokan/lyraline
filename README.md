@@ -77,10 +77,9 @@ It installs `lyraline.exe` to `%LOCALAPPDATA%\lyraline\bin`, adds it to your PAT
 **Homebrew** (macOS and Linux):
 
 ```sh
-brew tap abhilash-asokan/lyraline
-brew trust abhilash-asokan/lyraline   # recent Homebrew asks before loading third-party taps
-brew install lyraline
-echo 'eval "$(lyraline init zsh)"' >> ~/.zshrc
+brew trust --tap abhilash-asokan/lyraline   # recent Homebrew asks before loading third-party taps
+brew install abhilash-asokan/lyraline/lyraline
+lyraline setup                              # adds the hook for your shell (zsh, bash, fish)
 ```
 
 **Prefer to build it yourself?**
