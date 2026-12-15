@@ -87,6 +87,9 @@ done
 
 # Wallpapers are painted images in assets/wallpapers/; the README uses them as is.
 
+# ── Kiko's frost blade: one demo frame of the mini-game ─────────────────────
+"$B" blade --frame "$ART/blade.png" --width 1200
+
 # ── show it off: the share image and the GitHub profile card ───────────────
 write_state 3750 7 40 2847
 # A few unlocked achievements, so the trophy row isn't empty.

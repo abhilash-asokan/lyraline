@@ -16,6 +16,7 @@ pub const SLASH: &[(&str, &str, &str)] = &[
     ("mascot", "mascot", "Lyra in every mood"),
     ("splash", "splash", "show the splash screen"),
     ("animate", "animate", "play the animations"),
+    ("blade", "blade", "Kiko's frost blade, a ninja runner"),
     ("config", "config", "open the config in $EDITOR"),
     ("doctor", "doctor", "check the install and fix problems"),
     ("help", "commands", "list these commands"),

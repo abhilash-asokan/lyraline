@@ -17,7 +17,7 @@ panics at your stack traces, and levels up with you, one command at a time.
 ![Prompt](https://img.shields.io/badge/prompt-~4ms-50FA7B?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-BB9AF7?style=flat-square)
 
-[**Install**](#-install) · [**Meet Lyra**](#-meet-lyra) · [**The game**](#%EF%B8%8F-your-terminal-is-an-rpg-now) · [**Themes**](#-eight-themes-eight-worlds) · [**Config**](#%EF%B8%8F-make-it-yours) · [**FAQ**](#-faq)
+[**Install**](#-install) · [**Meet Lyra**](#-meet-lyra) · [**The game**](#%EF%B8%8F-your-terminal-is-an-rpg-now) · [**Mini-game**](#%EF%B8%8F-mini-game-kikos-frost-blade) · [**Themes**](#-eight-themes-eight-worlds) · [**Config**](#%EF%B8%8F-make-it-yours) · [**FAQ**](#-faq)
 
 <br>
 
@@ -271,6 +271,28 @@ She dresses for the season (a Santa hat in December, a witch hat in October, sak
 
 <br>
 
+## 🗡️ Mini-game: Kiko's frost blade
+
+<div align="center">
+<img src="assets/readme/blade.png" width="760" alt="Kiko's frost blade: a chibi kunoichi swings her katana in a glowing arc on a snowy path, with snow-capped Mount Fuji, a frozen lake, snowy sakura trees and a red torii behind her">
+</div>
+
+<br>
+
+Type **`/blade`** (or `lyraline blade`) for a quick break. Kiko, a kunoichi with a katana, runs along a frozen lake under Mount Fuji, from icy morning through pink twilight to an aurora night.
+
+| Key | |
+|---|---|
+| <kbd>X</kbd> or <kbd>→</kbd> | Slash: straw dummies (+10), bamboo (+5), ice wisps (+20) and crows (+15) split in two |
+| <kbd>C</kbd> | Throw a shuriken at things that fly (ninja scrolls give you more) |
+| <kbd>Space</kbd> or <kbd>↑</kbd> | Jump. Stone lanterns can't be cut: *clang* |
+| <kbd>↓</kbd> | Duck under crows and wisps |
+| <kbd>P</kbd> / <kbd>Esc</kbd> | Pause / quit |
+
+Three hearts, combos that multiply your points, and it speeds up as you go. Your best score goes in `lyraline stats`, and every run earns a little XP. In Ghostty, Kitty and WezTerm it draws full-resolution frames; other terminals (Warp, iTerm2, Terminal.app, VS Code, over SSH) get the same picture in half-blocks. macOS and Linux for now.
+
+<br>
+
 ## 🎨 Eight themes, eight worlds
 
 Every theme re-skins the prompt, Lyra and the wordmark, and brings its own painted wallpaper. **Miami Vice** is the default. Type **`/theme`** to flip through them with a live preview: arrow keys (or `j`/`k`, or `1`–`9`) move, Enter applies, Esc cancels.
@@ -444,6 +466,7 @@ min_duration_s = 10
 | `/doctor` or `lyraline doctor` | Check the hook, font, terminal, speed and config, and say how to fix what's off |
 | `/reload` | Reload LyraLine in this shell after an update |
 | `lyraline setup [--shell zsh\|bash\|fish\|powershell] [--undo]` | Add the shell hook (after `brew install`), or remove it |
+| `/blade` or `lyraline blade` | Kiko's frost blade, a ninja runner mini-game (Esc quits) |
 | `lyraline update [--check]` | Update to the latest release, the way you installed it (Homebrew, install script or Windows) |
 | `lyraline recap [--png FILE]` | Your week, in the terminal or as a card |
 | `lyraline card [--out FILE] [--publish [--repo owner/name]]` | SVG stats card for your GitHub profile |
@@ -494,6 +517,7 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 - [x] Bring your own sprite (PNG packs for custom mascots)
 - [x] Prebuilt binaries, a one-line installer, a Homebrew tap and in-shell updates
 - [x] PowerShell and Windows (beta)
+- [x] Kiko's frost blade, a ninja runner mini-game
 
 Ideas and bug reports welcome: [open an issue](https://github.com/abhilash-asokan/lyraline/issues/new/choose).
 

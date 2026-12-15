@@ -1,6 +1,7 @@
 mod ai;
 mod anim;
 mod background;
+mod blade;
 mod card;
 mod color;
 mod commands;
@@ -191,6 +192,21 @@ enum Cmd {
     },
     /// Show your developer RPG stats
     Stats,
+    /// Play Kiko's frost blade, a ninja runner (Esc quits)
+    Blade {
+        /// Write one demo frame to this PNG instead of playing
+        #[arg(long, hide = true)]
+        frame: Option<PathBuf>,
+        /// For --frame: how far along the course, in metres
+        #[arg(long, hide = true, default_value_t = 0)]
+        meters: u32,
+        /// For --frame: image width in pixels
+        #[arg(long, hide = true, default_value_t = 1440)]
+        width: u32,
+        /// Time drawing and encoding a frame
+        #[arg(long, hide = true)]
+        bench: bool,
+    },
     #[command(name = "__git-refresh", hide = true)]
     GitRefresh { dir: PathBuf },
 }
@@ -548,6 +564,9 @@ fn main() {
             row("test runs", s.tests.to_string());
             row("builds", s.builds.to_string());
             row("failures", s.failures.to_string());
+            if s.blade_runs > 0 {
+                row("frost blade", format!("best {}  ({} runs, best combo {}x)", s.blade_best, s.blade_runs, s.blade_best_combo));
+            }
             println!();
             let days: Vec<(String, u32)> = (0..14)
                 .rev()
@@ -630,6 +649,19 @@ fn main() {
             }
         }
         Cmd::Animate { what } => commands::animate(&Config::load(), what),
+        Cmd::Blade { frame, meters, width, bench } => {
+            if bench {
+                let (draw, enc, bytes) = blade::bench(width.min(800));
+                println!("draw {draw:.1} ms · png {enc:.1} ms · {} KB a frame", bytes / 1024);
+            } else if let Some(out) = frame {
+                if let Err(e) = blade::still(&out, meters, width) {
+                    eprintln!("lyraline: {}: {e}", out.display());
+                    std::process::exit(1);
+                }
+            } else {
+                std::process::exit(blade::run());
+            }
+        }
 
         Cmd::GitRefresh { dir } => {
             if let Some(st) = segments::git::run_status(&dir) {

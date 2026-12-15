@@ -58,6 +58,10 @@ pub struct State {
     pub stacks: std::collections::BTreeSet<String>,
     /// Day the profile card was last auto-published.
     pub card_day: String,
+    /// Kiko's frost blade (`lyraline blade`): best score, runs, best combo.
+    pub blade_best: u32,
+    pub blade_runs: u32,
+    pub blade_best_combo: u32,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Copy, Debug, PartialEq, Eq)]
