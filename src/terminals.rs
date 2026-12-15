@@ -238,7 +238,7 @@ pub fn write(term: Terminal, t: &Theme) -> std::io::Result<Vec<PathBuf>> {
     std::fs::write(&path, body)?;
     written.push(path);
 
-    let png = crate::background::png(t, BG_SIZE.0, BG_SIZE.1);
+    let png = crate::background::terminal_png(t, BG_SIZE.0, BG_SIZE.1);
     let bg = background_path(t);
     if let Some(d) = bg.parent() {
         std::fs::create_dir_all(d)?;

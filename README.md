@@ -245,24 +245,24 @@ Eight built-in themes. **Miami Vice** is the default. Lyra, the wordmark and the
 </tr>
 </table>
 
-**Wallpapers.** `lyraline setup-terminal` sets one as your terminal background (Warp, Ghostty, Kitty, WezTerm, iTerm2), and switching theme swaps it.
+**Wallpapers.** Every built-in theme comes with its own painted wallpaper. `lyraline setup-terminal` sets it as your terminal background (Warp, Ghostty, Kitty, WezTerm, iTerm2), and switching theme swaps it.
 
 <table>
 <tr>
-<td><img src="assets/readme/wallpaper-miami-vice.png" alt="miami-vice wallpaper: synthwave sunset"><p align="center"><b>miami-vice</b> · synthwave sunset</p></td>
-<td><img src="assets/readme/wallpaper-tokyo-neon.png" alt="tokyo-neon wallpaper: moonlit skyline with neon signs over water"><p align="center"><b>tokyo-neon</b> · moonlit skyline over the water</p></td>
+<td><img src="assets/wallpapers/miami-vice.jpg" alt="miami-vice wallpaper: synthwave sunset over a neon city, a grid sea and palm trees"><p align="center"><b>miami-vice</b> · neon sunset over the bay</p></td>
+<td><img src="assets/wallpapers/tokyo-neon.jpg" alt="tokyo-neon wallpaper: night skyline across the water under a full moon, lit towers reflected"><p align="center"><b>tokyo-neon</b> · city lights over the bay at full moon</p></td>
 </tr>
 <tr>
-<td><img src="assets/readme/wallpaper-sakura-cyber.png" alt="sakura-cyber wallpaper: cherry branch, snowy peak and moonlit lake"><p align="center"><b>sakura-cyber</b> · cherry blossoms, a snowy peak and a moonlit lake</p></td>
-<td><img src="assets/readme/wallpaper-mecha-hud.png" alt="mecha-hud wallpaper: targeting HUD over a planet horizon"><p align="center"><b>mecha-hud</b> · cockpit HUD over a glowing planet</p></td>
+<td><img src="assets/wallpapers/sakura-cyber.jpg" alt="sakura-cyber wallpaper: cherry blossoms framing a snowy peak and a full moon over a lake"><p align="center"><b>sakura-cyber</b> · cherry blossoms, a snowy peak and the moon</p></td>
+<td><img src="assets/wallpapers/mecha-hud.jpg" alt="mecha-hud wallpaper: view from a spaceship cockpit, holographic HUD over a planet at night"><p align="center"><b>mecha-hud</b> · cockpit HUD over a planet</p></td>
 </tr>
 <tr>
-<td><img src="assets/readme/wallpaper-gameboy-pocket.png" alt="gameboy-pocket wallpaper: pixel lake with a striped sun"><p align="center"><b>gameboy-pocket</b> · four-shade pixel lake at sunset</p></td>
-<td><img src="assets/readme/wallpaper-shinobi-dusk.png" alt="shinobi-dusk wallpaper: village roofs and pagoda under a huge moon"><p align="center"><b>shinobi-dusk</b> · village rooftops at moonrise</p></td>
+<td><img src="assets/wallpapers/gameboy-pocket.jpg" alt="gameboy-pocket wallpaper: green pixel-art lake among mountains at sunset, with a jetty"><p align="center"><b>gameboy-pocket</b> · pixel lake in four-shade green</p></td>
+<td><img src="assets/wallpapers/shinobi-dusk.jpg" alt="shinobi-dusk wallpaper: hillside village of tiled roofs, lanterns and bridges under a huge moon"><p align="center"><b>shinobi-dusk</b> · village of lanterns at moonrise</p></td>
 </tr>
 <tr>
-<td><img src="assets/readme/wallpaper-spirit-forest.png" alt="spirit-forest wallpaper: sun rising through misty pines"><p align="center"><b>spirit-forest</b> · sunrise through misty pines</p></td>
-<td><img src="assets/readme/wallpaper-magical-starlight.png" alt="magical-starlight wallpaper: castle on pink clouds under a crescent moon"><p align="center"><b>magical-starlight</b> · a castle in the clouds under a crescent moon</p></td>
+<td><img src="assets/wallpapers/spirit-forest.jpg" alt="spirit-forest wallpaper: sunbeams through a misty pine forest, fireflies along a path"><p align="center"><b>spirit-forest</b> · sunbeams through a misty forest</p></td>
+<td><img src="assets/wallpapers/magical-starlight.jpg" alt="magical-starlight wallpaper: fairy-tale castle on pink clouds under a crescent moon and shooting stars"><p align="center"><b>magical-starlight</b> · a castle in the clouds</p></td>
 </tr>
 </table>
 
@@ -283,11 +283,11 @@ lyraline theme set tokyo-neon
 
 ## 🖥️ Your terminal, dressed to match
 
-`lyraline setup-terminal` writes a config for your terminal app that matches your LyraLine theme, with a synthwave sunset behind your text and a little extra line spacing.
+`lyraline setup-terminal` writes a config for your terminal app that matches your LyraLine theme, with the theme's wallpaper behind your text and a little extra line spacing.
 
 <div align="center">
-<img src="assets/readme/background.png" width="640" alt="The miami-vice wallpaper: a striped sunset over a neon grid floor, a city skyline and palm trees">
-<br><sub>The wallpaper, drawn by LyraLine in your theme's colours (<code>lyraline background</code>).</sub>
+<img src="assets/wallpapers/miami-vice.jpg" width="640" alt="The miami-vice wallpaper: a synthwave sunset over a neon city, a grid sea and palm trees">
+<br><sub>The miami-vice wallpaper. Each built-in theme has its own; themes you make get a scene drawn in their colours (<code>lyraline background</code>).</sub>
 </div>
 
 <br>

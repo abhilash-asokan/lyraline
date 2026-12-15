@@ -195,7 +195,52 @@ fn synthwave(t: &Theme, w: u32, h: u32) -> RgbImage {
 #[cfg(test)]
 pub const SCENES: [&str; 8] = ["synthwave", "city", "sakura", "hud", "pixel", "rooftops", "forest", "starlight"];
 
+/// Painted wallpapers for the built-in themes. Themes without one (made with
+/// `theme new`, or user TOML files) get a drawn scene instead.
+const PAINTED: &[(&str, &[u8])] = &[
+    ("miami-vice", include_bytes!("../assets/wallpapers/miami-vice.jpg")),
+    ("tokyo-neon", include_bytes!("../assets/wallpapers/tokyo-neon.jpg")),
+    ("sakura-cyber", include_bytes!("../assets/wallpapers/sakura-cyber.jpg")),
+    ("mecha-hud", include_bytes!("../assets/wallpapers/mecha-hud.jpg")),
+    ("gameboy-pocket", include_bytes!("../assets/wallpapers/gameboy-pocket.jpg")),
+    ("shinobi-dusk", include_bytes!("../assets/wallpapers/shinobi-dusk.jpg")),
+    ("spirit-forest", include_bytes!("../assets/wallpapers/spirit-forest.jpg")),
+    ("magical-starlight", include_bytes!("../assets/wallpapers/magical-starlight.jpg")),
+];
+
+/// The painted wallpaper for a built-in theme, at its own size.
+fn painted(t: &Theme) -> Option<RgbImage> {
+    let bytes = PAINTED.iter().find(|(n, _)| *n == t.name)?.1;
+    image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg).ok().map(|i| i.to_rgb8())
+}
+
+/// Scale to cover w×h, then crop the middle.
+fn cover(img: &RgbImage, w: u32, h: u32) -> RgbImage {
+    let (iw, ih) = img.dimensions();
+    let k = (w as f32 / iw as f32).max(h as f32 / ih as f32);
+    let (sw, sh) = (((iw as f32 * k).ceil() as u32).max(w), ((ih as f32 * k).ceil() as u32).max(h));
+    let scaled = image::imageops::resize(img, sw, sh, image::imageops::FilterType::CatmullRom);
+    image::imageops::crop_imm(&scaled, (sw - w) / 2, (sh - h) / 2, w, h).to_image()
+}
+
+/// PNG for a terminal background: the painted wallpaper at its own size,
+/// or a drawn scene at `w`×`h`.
+pub fn terminal_png(t: &Theme, w: u32, h: u32) -> Vec<u8> {
+    let img = painted(t).unwrap_or_else(|| drawn(t, w, h));
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let _ = img.write_to(&mut buf, image::ImageFormat::Png);
+    buf.into_inner()
+}
+
 pub fn render(t: &Theme, w: u32, h: u32) -> RgbImage {
+    match painted(t) {
+        Some(img) => cover(&img, w, h),
+        None => drawn(t, w, h),
+    }
+}
+
+/// A procedurally drawn scene, for themes without a painted wallpaper.
+fn drawn(t: &Theme, w: u32, h: u32) -> RgbImage {
     match t.scene.as_deref().unwrap_or("synthwave") {
         "city" => city(t, w, h),
         "sakura" => sakura(t, w, h),
@@ -953,9 +998,9 @@ mod tests {
     #[test]
     fn renders_a_png() {
         let t = Theme::builtin("miami-vice").unwrap();
-        let img = render(&t, 320, 200);
+        let img = drawn(&t, 320, 200);
         assert_eq!(img.dimensions(), (320, 200));
-        // Sky darker at the top than at the horizon.
+        // Drawn synthwave: sky darker at the top than at the horizon.
         let top = img.get_pixel(20, 2);
         let hz = img.get_pixel(20, 138);
         assert!(top.0.iter().map(|v| *v as u32).sum::<u32>() < hz.0.iter().map(|v| *v as u32).sum::<u32>());
@@ -968,7 +1013,9 @@ mod tests {
             let t = Theme::builtin(name).unwrap();
             let scene = t.scene.as_deref().unwrap_or("synthwave");
             assert!(SCENES.contains(&scene), "{name}: unknown scene {scene}");
+            assert!(painted(&t).is_some(), "{name}: no painted wallpaper");
             assert_eq!(render(&t, 96, 60).dimensions(), (96, 60));
+            assert_eq!(drawn(&t, 96, 60).dimensions(), (96, 60));
         }
     }
 }

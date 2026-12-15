@@ -83,10 +83,8 @@ for t in miami-vice sakura-cyber tokyo-neon mecha-hud gameboy-pocket shinobi-dus
   (cd "$DEMO" && COLUMNS=74 "$B" theme show "$t") > "$WORK/$t.ansi"
   node "$HERE/render.mjs" "$ART/theme-$t.png" "$t" "$WORK/$t.ansi" 74 "$bg"
   LYRALINE_THEME=$t "$B" mascot --export "$ART/mascot/$t" >/dev/null
-  LYRALINE_THEME=$t "$B" background --out "$ART/wallpaper-$t.png" --size 960x600 >/dev/null
 done
 
-# ── wallpaper written by setup-terminal ────────────────────────────────────
-"$B" background --out "$ART/background.png" --size 1280x800 >/dev/null
+# Wallpapers are painted images in assets/wallpapers/; the README uses them as is.
 
 echo "done → $ART"
