@@ -171,6 +171,19 @@ pub struct CardCfg {
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 #[serde(default)]
+pub struct UpdateCfg {
+    /// Check GitHub for a new release once a day, and offer to update in a new shell.
+    pub check: bool,
+}
+
+impl Default for UpdateCfg {
+    fn default() -> Self {
+        UpdateCfg { check: true }
+    }
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(default)]
 pub struct AiCfg {
     /// `/lyra` sends your question (and the last command) to the Claude API. Off by default.
     pub enabled: bool,
@@ -245,6 +258,7 @@ pub struct Config {
     pub terminal: TerminalCfg,
     pub ai: AiCfg,
     pub card: CardCfg,
+    pub update: UpdateCfg,
 }
 
 impl Default for Config {
@@ -260,6 +274,7 @@ impl Default for Config {
             terminal: TerminalCfg::default(),
             ai: AiCfg::default(),
             card: CardCfg::default(),
+            update: UpdateCfg::default(),
         }
     }
 }

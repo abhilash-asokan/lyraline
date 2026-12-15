@@ -27,6 +27,7 @@ function fish_right_prompt; end
 if status is-interactive; and not set -q LYRALINE_SPLASH_SHOWN
     set -gx LYRALINE_SPLASH_SHOWN 1
     {exe} splash --auto
+    {exe} update --ask
 end
 "#
     )

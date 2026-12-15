@@ -15,6 +15,7 @@ mod prompt;
 mod recap;
 mod rpg;
 mod setup;
+mod update;
 mod share;
 mod segments;
 mod shell;
@@ -118,6 +119,18 @@ enum Cmd {
     Commands,
     /// Check the install (shell hook, font, terminal, speed) and say how to fix problems (also `/doctor`)
     Doctor,
+    /// Update LyraLine to the latest release (Homebrew, install script or Windows)
+    Update {
+        /// Only check, don't install
+        #[arg(long)]
+        check: bool,
+        /// From the shell hook: offer to update if a check found a new release
+        #[arg(long, hide = true)]
+        ask: bool,
+        /// No output (for background checks)
+        #[arg(long, hide = true)]
+        quiet: bool,
+    },
     /// Add the shell hook to your shell's config (after brew install), or remove it with --undo
     Setup {
         /// zsh, bash, fish or powershell (default: your login shell)
@@ -337,6 +350,7 @@ fn main() {
                 }
                 play_sound(&cfg, status, duration_ms, &o);
                 auto_publish_card(&cfg, &mut state, &today);
+                update::auto_check(&cfg, &today);
                 Some(o)
             } else {
                 None
@@ -570,6 +584,7 @@ fn main() {
         Cmd::Config { path } => commands::config(!path),
         Cmd::Commands => commands::list_commands(&Config::load()),
         Cmd::Doctor => std::process::exit(doctor::run(&Config::load())),
+        Cmd::Update { check, ask, quiet } => std::process::exit(update::run(&Config::load(), check, ask, quiet)),
         Cmd::Setup { shell, undo } => std::process::exit(setup::run(shell, undo)),
         Cmd::Sprite { action } => commands::sprite(&Config::load(), action.map(|a| match a {
             SpriteCmd::List => commands::SpriteAction::List,

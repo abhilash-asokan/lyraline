@@ -33,6 +33,7 @@ function global:prompt {{
 if (-not $env:LYRALINE_SPLASH_SHOWN) {{
     $env:LYRALINE_SPLASH_SHOWN = '1'
     & $global:__LyraExe splash --auto
+    & $global:__LyraExe update --ask
 }}
 "#
     )

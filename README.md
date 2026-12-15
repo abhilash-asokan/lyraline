@@ -367,6 +367,9 @@ sync = true                   # re-theme terminal configs when the theme changes
 repo = ""                     # where --publish commits it; empty = your profile repo
 auto = false                  # re-publish once a day (needs gh, signed in)
 
+[update]
+check = true                  # look for a new release once a day; a new shell offers to update
+
 [ai]
 enabled = false               # /lyra: opt-in, sends your question to the Claude API
 model = "claude-opus-5-5"
@@ -393,6 +396,7 @@ min_duration_s = 10
 | `/lyra today` | An end-of-day recap in Lyra's voice (sends today's counts, no commands) |
 | `/config` | Open the config in `$EDITOR` |
 | `lyraline setup [--shell zsh\|bash\|fish\|powershell] [--undo]` | Add the shell hook (after `brew install`), or remove it |
+| `lyraline update [--check]` | Update to the latest release, the way you installed it (Homebrew, install script or Windows) |
 | `/doctor` or `lyraline doctor` | Check the hook, font, terminal, speed and config, and say how to fix what's off |
 | `/reload` | Reload LyraLine in this shell after an update |
 | `lyraline recap [--png FILE]` | Your week, in the terminal or as a card |
@@ -420,11 +424,13 @@ Environment variables: `LYRALINE_THEME` overrides the theme for one shell. `LYRA
 
 <details><summary><b>Will this slow down my shell?</b></summary><br>No. The prompt costs a few milliseconds, and git is capped at 15 ms with a cached fallback. The splash runs once, when a shell opens. Turn it off with <code>[splash] enabled = false</code>.</details>
 
-<details><summary><b>Does it track me or send anything anywhere?</b></summary><br>No. Your XP, achievements and quests live in <code>~/.local/share/lyraline/state.json</code> on your machine. Two things talk to the network, and both are off until you turn them on. <code>lyraline card --publish</code> (or <code>[card] auto</code>) commits your stats card to a GitHub repo of yours through the GitHub CLI. <code>/lyra</code> is off until you set <code>[ai] enabled = true</code>; it then sends your question, anything you pipe into it, and your last command and its exit code to the Claude API, using <code>ANTHROPIC_API_KEY</code> or your <code>ant auth login</code> session.</details>
+<details><summary><b>Does it track me or send anything anywhere?</b></summary><br>No. Your XP, achievements and quests live in <code>~/.local/share/lyraline/state.json</code> on your machine. Once a day LyraLine asks GitHub for the latest release version (one request, nothing about you sent; <code>[update] check = false</code> or <code>LYRALINE_NO_UPDATE_CHECK=1</code> turns it off). Two other things talk to the network, and both are off until you turn them on. <code>lyraline card --publish</code> (or <code>[card] auto</code>) commits your stats card to a GitHub repo of yours through the GitHub CLI. <code>/lyra</code> is off until you set <code>[ai] enabled = true</code>; it then sends your question, anything you pipe into it, and your last command and its exit code to the Claude API, using <code>ANTHROPIC_API_KEY</code> or your <code>ant auth login</code> session.</details>
 
 <details><summary><b>Can I cheat by running <code>ls</code> 500 times?</b></summary><br>Technically, yes. Lyra will know, though. Commits, tests and builds are worth 10–15× more anyway.</details>
 
 <details><summary><b>Something looks wrong.</b></summary><br>Run <code>lyraline doctor</code>. It checks the shell hook, conflicting prompt themes, your font, terminal, prompt speed and config, and prints the fix for anything that's off.</details>
+
+<details><summary><b>How do I update?</b></summary><br>LyraLine checks for a new release once a day. When there is one, the next new terminal window asks <i>Update now? [Y/n/s]</i>: Enter updates, <code>n</code> asks again tomorrow, <code>s</code> skips that version. Or run <code>lyraline update</code> any time. It uses whatever you installed with: <code>brew upgrade</code> for Homebrew, the install script for the curl one-liner, <code>install.ps1</code> on Windows. Built from source? <code>git pull && ./install.sh</code>.</details>
 
 <details><summary><b>How do I uninstall?</b></summary><br><code>./install.sh --uninstall</code> (or <code>curl -fsSL https://raw.githubusercontent.com/abhilash-asokan/lyraline/main/install.sh | bash -s -- --uninstall</code>) removes the binary and the shell hook. Your config and XP stay. Delete <code>~/.config/lyraline</code> and <code>~/.local/share/lyraline</code> for a clean slate.</details>
 

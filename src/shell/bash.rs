@@ -43,6 +43,7 @@ trap '_lyra_preexec' DEBUG
 if [[ $- == *i* && -z $LYRALINE_SPLASH_SHOWN ]]; then
   export LYRALINE_SPLASH_SHOWN=1
   {exe} splash --auto
+  {exe} update --ask
 fi
 "#
     )
